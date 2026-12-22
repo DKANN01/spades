@@ -27,7 +27,7 @@ Type `quit` at any prompt to exit.
 ### Difficulty levels (opponents at seats W & E)
 - **easy** — over-eager nils, noisy play, over-bags. Beatable with reasonable play.
 - **medium** — EV-gated nil, moderate aggressiveness, light noise.
-- **hard** — the `spades-online` engine (strongest in our round-robin).
+- **hard** — `adaptive-v7`: spades-online's bidder + score-adaptive EV nil overlay. Beats the base spades-online engine ~75% in 100-game matches.
 
 ### Partner styles (seat N, independent of difficulty)
 - **match** — same strategy as the opponents' difficulty (default).

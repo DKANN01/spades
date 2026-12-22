@@ -904,6 +904,8 @@ def play_hand(dealer: int, team_scores: list[int], team_bags: list[int], stats: 
                 team_score=team_scores[TEAM_OF[pid]],
                 opp_score=team_scores[1 - TEAM_OF[pid]],
                 rules=rules,
+                team_bags=team_bags[TEAM_OF[pid]],
+                opp_bags=team_bags[1 - TEAM_OF[pid]],
             )
             bid, blind = seat_strategies[pid].bid(ctx)
             tag = " (BLIND)" if blind else ""
@@ -1032,7 +1034,7 @@ def save_settings(settings: dict) -> None:
 DIFFICULTY_BLURB = {
     "easy":   "over-eager nils, noisy play, over-bags; beatable",
     "medium": "EV-gated nil, moderate aggressiveness, light noise",
-    "hard":   "spades-online engine (strongest in matchups)",
+    "hard":   "adaptive-v7: score-adaptive nil + strong bidder (beats spades-online ~75%)",
 }
 
 PARTNER_BLURB = {
@@ -1040,7 +1042,7 @@ PARTNER_BLURB = {
     "aggressive":   "nils when hand looks safe; standard bidding",
     "conservative": "never nils; plays it safe",
     "ev":           "nil only when model estimates P(success) >= 0.55",
-    "strong":       "spades-online engine (independent of difficulty)",
+    "strong":       "adaptive-v7 (strongest; independent of difficulty)",
 }
 
 

@@ -83,6 +83,8 @@ def play_hand(
             team_score=team_scores[TEAM_OF[pid]],
             opp_score=team_scores[1 - TEAM_OF[pid]],
             rules=rules,
+            team_bags=team_bags[TEAM_OF[pid]],
+            opp_bags=team_bags[1 - TEAM_OF[pid]],
         )
         bid, blind = strategies[pid].bid(ctx)
         bids[pid] = bid

@@ -52,9 +52,31 @@ All AI state (bids, blinds, tricks won, played cards) is already threaded throug
 
 Longer-term: this scaffolding is intended for running matchups between different strategies (A vs. B across N hands) and tracking win/score deltas to evaluate bidding/play ideas quantitatively.
 
+## Strategy matchups
+
+Headless tournament runner for comparing two strategies:
+
+```bash
+python3 tournament.py --list
+python3 tournament.py aggressive vs spades-online --games 50 --seed 1
+```
+
+Registered strategies live in `strategies.py`:
+- `aggressive` — the main engine described above.
+- `spades-online` — ported SimpleBrain logic.
+- `basic` — deterministic baseline (bid `estimate_tricks`, play lowest legal / minimum-beating).
+- `random` — random legal play, sanity-check floor.
+
+Add a new strategy by writing a `(bid_fn, play_fn)` pair over `BidContext` / `PlayContext` and decorating it with `@register("my-name")`. The engine (`engine.py`) is pure: one Strategy per seat, no printing, no input, seedable.
+
+The tournament reports win rate, avg final score, contract-made %, nil %, blind %, bags per game, and avg bid/trick counts per side. By default seats are swapped between games to cancel dealing luck.
+
 ## Files
 
-- `spades.py` — everything (game loop, UI, AI).
+- `spades.py` — interactive game (UI, input, stat tracking).
+- `strategies.py` — Strategy registry + wrappers for existing AI.
+- `engine.py` — headless `play_hand` / `play_game`.
+- `tournament.py` — matchup CLI.
 - `~/spades/stats.json` — stat tracking (gitignored).
 - `~/spades/settings.json` — user settings (gitignored).
 

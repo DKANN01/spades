@@ -1,0 +1,172 @@
+"""Strategy interface + registry for Spades matchups.
+
+A Strategy is a (bid_fn, play_fn) pair with a name. Both are pure functions
+of a context dataclass -- no I/O, no randomness except what the strategy
+itself chooses to use. Register new strategies with @register("name").
+"""
+from __future__ import annotations
+
+import random
+from dataclasses import dataclass
+from typing import Callable, Optional
+
+from spades import (
+    Card,
+    RANK_VAL,
+    PARTNER,
+    TEAM_OF,
+    ai_bid,
+    ai_play,
+    spades_online_bid,
+    estimate_tricks,
+    legal_cards,
+    _winning_card,
+)
+
+
+@dataclass
+class BidContext:
+    hand: list[Card]
+    player_idx: int
+    partner_idx: int
+    is_first_bidder: bool
+    is_last_bidder: bool
+    partner_bid: Optional[int]
+    partner_blind: bool
+    opp_bids: list[int]
+    team_score: int
+    opp_score: int
+    rules: dict
+
+
+@dataclass
+class PlayContext:
+    hand: list[Card]
+    trick: list[tuple[int, Card]]
+    lead_suit: Optional[str]
+    spades_broken: bool
+    player_idx: int
+    partner_idx: int
+    bids: list[int]
+    blinds: list[bool]
+    tricks_won: list[int]
+    played_cards: list[Card]
+    rules: dict
+
+
+BidFn = Callable[[BidContext], tuple[int, bool]]
+PlayFn = Callable[[PlayContext], Card]
+
+
+@dataclass
+class Strategy:
+    name: str
+    bid: BidFn
+    play: PlayFn
+
+
+REGISTRY: dict[str, Strategy] = {}
+
+
+def register(name: str) -> Callable[[tuple[BidFn, PlayFn]], tuple[BidFn, PlayFn]]:
+    """Register a (bid_fn, play_fn) tuple under a name."""
+    def deco(fns: tuple[BidFn, PlayFn]) -> tuple[BidFn, PlayFn]:
+        bid_fn, play_fn = fns
+        REGISTRY[name] = Strategy(name=name, bid=bid_fn, play=play_fn)
+        return fns
+    return deco
+
+
+def get(name: str) -> Strategy:
+    if name not in REGISTRY:
+        raise KeyError(f"unknown strategy {name!r}. Known: {sorted(REGISTRY)}")
+    return REGISTRY[name]
+
+
+def list_names() -> list[str]:
+    return sorted(REGISTRY)
+
+
+# -------------------- aggressive (our main strategy) --------------------
+
+def _aggressive_bid(ctx: BidContext) -> tuple[int, bool]:
+    return ai_bid(
+        ctx.hand, ctx.team_score, ctx.opp_score,
+        difficulty="hard", aggressiveness=1.0, style="aggressive",
+        is_first_bidder=ctx.is_first_bidder, is_last_bidder=ctx.is_last_bidder,
+        partner_bid=ctx.partner_bid, partner_blind=ctx.partner_blind,
+        opp_bids=ctx.opp_bids,
+    )
+
+
+def _aggressive_play(ctx: PlayContext) -> Card:
+    return ai_play(
+        ctx.hand, ctx.trick, ctx.lead_suit, ctx.spades_broken,
+        ctx.player_idx, ctx.bids, ctx.tricks_won, ctx.partner_idx,
+        difficulty="hard", played_cards=ctx.played_cards,
+    )
+
+
+register("aggressive")((_aggressive_bid, _aggressive_play))
+
+
+# -------------------- spades-online (port) --------------------
+
+def _spades_online_bid(ctx: BidContext) -> tuple[int, bool]:
+    return spades_online_bid(
+        ctx.hand, ctx.team_score, ctx.opp_score,
+        difficulty="hard", partner_bid=ctx.partner_bid,
+    )
+
+
+# No dedicated play fn was exported; reuse ai_play which already implements
+# the same high-level principles (nil cover, opp-nil defense, memory).
+register("spades-online")((_spades_online_bid, _aggressive_play))
+
+
+# -------------------- random baseline --------------------
+
+def _random_bid(ctx: BidContext) -> tuple[int, bool]:
+    return (random.randint(1, 6), False)
+
+
+def _random_play(ctx: PlayContext) -> Card:
+    return random.choice(legal_cards(ctx.hand, ctx.lead_suit, ctx.spades_broken))
+
+
+register("random")((_random_bid, _random_play))
+
+
+# -------------------- basic (deterministic baseline) --------------------
+# Bids estimate_tricks exactly; plays lowest legal card unless it can win cheaply.
+
+def _basic_bid(ctx: BidContext) -> tuple[int, bool]:
+    bid = max(1, estimate_tricks(ctx.hand))
+    if ctx.partner_bid is not None and ctx.partner_bid > 0 and bid + ctx.partner_bid > 13:
+        bid = max(1, 13 - ctx.partner_bid)
+    return (bid, False)
+
+
+def _basic_play(ctx: PlayContext) -> Card:
+    legal = legal_cards(ctx.hand, ctx.lead_suit, ctx.spades_broken)
+    if len(legal) == 1:
+        return legal[0]
+    # Follow suit: play lowest that beats current winner, else lowest.
+    if ctx.lead_suit is not None:
+        on_suit = [c for c in legal if c.suit == ctx.lead_suit]
+        if on_suit and ctx.trick:
+            off = _winning_card(ctx.trick, ctx.lead_suit)
+            cur_winner_card = ctx.trick[off][1]
+            if cur_winner_card.suit == ctx.lead_suit:
+                beats = sorted([c for c in on_suit if c.val > cur_winner_card.val], key=lambda c: c.val)
+                if beats:
+                    return beats[0]
+            return min(on_suit, key=lambda c: c.val)
+    # Leading: lowest non-spade, else lowest spade.
+    non_spades = [c for c in legal if c.suit != "S"]
+    if non_spades:
+        return min(non_spades, key=lambda c: c.val)
+    return min(legal, key=lambda c: c.val)
+
+
+register("basic")((_basic_bid, _basic_play))

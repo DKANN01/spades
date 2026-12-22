@@ -99,14 +99,16 @@ python3 diff.py aggressive basic --hands 30 --show-plays
 
 Replays the same hands under both strategies and reports where they bid or play differently — great for spotting what a change is actually doing.
 
-### Round-robin + Elo
+### Round-robin + Bradley-Terry
 
 ```bash
 python3 round_robin.py                  # all registered strategies
 python3 round_robin.py --games 40 --only aggressive,spades-online,basic
 ```
 
-Every pair plays `--games` games, seats swapped game-by-game. Reports an Elo table (K=32, start 1000) and a head-to-head grid.
+Every pair plays `--games` games (seats swapped game-by-game to cancel seat luck). The full W/L matrix is fit by MLE under the Bradley-Terry model `P(i beats j) = π_i / (π_i + π_j)` via the Zermelo/MM iteration. Order-independent, no K-factor.
+
+Output includes the fitted π strengths, a 400·log₁₀ rating centered at 1000 (chess-Elo-comparable scale), the raw H2H grid, and the model-predicted win-probability grid as a sanity check against actual results.
 
 ### Registered strategies (`strategies.py`)
 

@@ -89,16 +89,6 @@ def list_names() -> list[str]:
 
 # -------------------- aggressive (our main strategy) --------------------
 
-def _aggressive_bid(ctx: BidContext) -> tuple[int, bool]:
-    return ai_bid(
-        ctx.hand, ctx.team_score, ctx.opp_score,
-        difficulty="hard", aggressiveness=1.0, style="aggressive",
-        is_first_bidder=ctx.is_first_bidder, is_last_bidder=ctx.is_last_bidder,
-        partner_bid=ctx.partner_bid, partner_blind=ctx.partner_blind,
-        opp_bids=ctx.opp_bids,
-    )
-
-
 def _aggressive_play(ctx: PlayContext) -> Card:
     return ai_play(
         ctx.hand, ctx.trick, ctx.lead_suit, ctx.spades_broken,
@@ -107,7 +97,39 @@ def _aggressive_play(ctx: PlayContext) -> Card:
     )
 
 
-register("aggressive")((_aggressive_bid, _aggressive_play))
+def make_aggressive(
+    aggressiveness: float = 1.0,
+    difficulty: str = "hard",
+    name: Optional[str] = None,
+) -> Strategy:
+    """Factory for the aggressive strategy with tunable knobs.
+
+    aggressiveness: scales nil/blind-nil probabilities (0 = never nil, 1 = baseline, 2 = max).
+    difficulty: "easy"/"medium"/"hard" controls noise in bid and play.
+    """
+    def bid_fn(ctx: BidContext) -> tuple[int, bool]:
+        return ai_bid(
+            ctx.hand, ctx.team_score, ctx.opp_score,
+            difficulty=difficulty, aggressiveness=aggressiveness, style="aggressive",
+            is_first_bidder=ctx.is_first_bidder, is_last_bidder=ctx.is_last_bidder,
+            partner_bid=ctx.partner_bid, partner_blind=ctx.partner_blind,
+            opp_bids=ctx.opp_bids,
+        )
+
+    def play_fn(ctx: PlayContext) -> Card:
+        return ai_play(
+            ctx.hand, ctx.trick, ctx.lead_suit, ctx.spades_broken,
+            ctx.player_idx, ctx.bids, ctx.tricks_won, ctx.partner_idx,
+            difficulty=difficulty, played_cards=ctx.played_cards,
+        )
+
+    nm = name or f"aggressive[a={aggressiveness},d={difficulty}]"
+    return Strategy(name=nm, bid=bid_fn, play=play_fn)
+
+
+_aggressive_default = make_aggressive(1.0, "hard", name="aggressive")
+REGISTRY["aggressive"] = _aggressive_default
+_aggressive_bid = _aggressive_default.bid
 
 
 # -------------------- spades-online (port) --------------------

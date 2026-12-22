@@ -10,12 +10,15 @@ With --swap, the seats are swapped and aggregated, which cancels dealing luck.
 from __future__ import annotations
 
 import argparse
+import json
+import os
 import random
 import sys
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Optional
 
-from engine import play_game, GameResult
+from engine import play_game, GameResult, game_to_dict
 from strategies import REGISTRY, get, list_names
 
 
@@ -86,7 +89,10 @@ def run_matchup(
     seed: Optional[int],
     swap: bool,
     verbose: bool,
+    trace_close: Optional[int] = None,
+    trace_dir: Optional[Path] = None,
 ) -> tuple[SideStats, SideStats, int]:
+    """If trace_close is set, save a JSON trace for games decided by < that many points."""
     sa = SideStats(name=name_a)
     sb = SideStats(name=name_b)
     if seed is not None:
@@ -94,8 +100,10 @@ def run_matchup(
     strat_a = get(name_a)
     strat_b = get(name_b)
     total_hands = 0
+    want_trace = trace_close is not None
+    if want_trace and trace_dir is not None:
+        trace_dir.mkdir(parents=True, exist_ok=True)
     for g in range(games):
-        # A at team 0 unless swap is set and this is the odd game.
         a_is_team0 = True if not swap else (g % 2 == 0)
         if a_is_team0:
             seats = [strat_a, strat_b, strat_a, strat_b]
@@ -103,7 +111,7 @@ def run_matchup(
         else:
             seats = [strat_b, strat_a, strat_b, strat_a]
             team_a = 1
-        gr = play_game(seats, seed=None)  # seed already applied above globally
+        gr = play_game(seats, seed=None, trace=want_trace)
         total_hands += gr.n_hands
         if gr.winner == team_a:
             sa.wins += 1
@@ -113,6 +121,11 @@ def run_matchup(
         sb.total_score += gr.team_scores[1 - team_a]
         for h in gr.hands:
             _tally_hand(sa, sb, h, team_a)
+        if want_trace and trace_dir is not None:
+            margin = abs(gr.team_scores[0] - gr.team_scores[1])
+            if margin < trace_close:
+                fn = trace_dir / f"game_{g+1:03d}_margin{margin}.json"
+                fn.write_text(json.dumps(game_to_dict(gr), indent=2))
         if verbose:
             print(f"  game {g+1}: {gr.team_scores} (winner={gr.winner}) in {gr.n_hands} hands")
     return sa, sb, total_hands
@@ -166,6 +179,10 @@ def main() -> int:
     p.add_argument("--no-swap", action="store_true", help="Do not alternate sides across games.")
     p.add_argument("--verbose", action="store_true")
     p.add_argument("--list", action="store_true", help="List known strategies and exit.")
+    p.add_argument("--trace-close", type=int, default=None, metavar="MARGIN",
+                   help="Save JSON trace of games decided by < MARGIN points.")
+    p.add_argument("--trace-dir", type=Path, default=Path("traces"),
+                   help="Directory to write trace JSON files to.")
     ns = p.parse_args()
 
     if ns.list:
@@ -180,6 +197,7 @@ def main() -> int:
     sa, sb, total_hands = run_matchup(
         name_a, name_b, games=ns.games, seed=ns.seed,
         swap=not ns.no_swap, verbose=ns.verbose,
+        trace_close=ns.trace_close, trace_dir=ns.trace_dir,
     )
     report(sa, sb, ns.games, total_hands)
     return 0

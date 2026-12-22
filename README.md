@@ -54,31 +54,61 @@ Longer-term: this scaffolding is intended for running matchups between different
 
 ## Strategy matchups
 
-Headless tournament runner for comparing two strategies:
+### Pairwise tournament
 
 ```bash
 python3 tournament.py --list
 python3 tournament.py aggressive vs spades-online --games 50 --seed 1
+python3 tournament.py aggressive vs basic --games 20 --trace-close 50
 ```
 
-Registered strategies live in `strategies.py`:
+`--trace-close MARGIN` saves a JSON replay of each game decided by fewer than `MARGIN` points, under `traces/`. Replay it with:
+
+```bash
+python3 replay.py traces/game_017_margin40.json           # full detail
+python3 replay.py traces/game_017_margin40.json --summary # just per-hand
+python3 replay.py traces/game_017_margin40.json --hand 5  # just hand 5
+```
+
+### Parameter sweep
+
+```bash
+python3 sweep.py --vary aggressiveness --values 0.0,0.3,0.6,1.0,1.5 \
+    --opponent spades-online --games 50
+```
+
+Reports win rate per value with 95% Wilson CI bars. Extend `sweep.py` to add more knobs as new tunables are introduced in `make_aggressive(...)`.
+
+### Round-robin + Elo
+
+```bash
+python3 round_robin.py                  # all registered strategies
+python3 round_robin.py --games 40 --only aggressive,spades-online,basic
+```
+
+Every pair plays `--games` games, seats swapped game-by-game. Reports an Elo table (K=32, start 1000) and a head-to-head grid.
+
+### Registered strategies (`strategies.py`)
+
 - `aggressive` — the main engine described above.
 - `spades-online` — ported SimpleBrain logic.
 - `basic` — deterministic baseline (bid `estimate_tricks`, play lowest legal / minimum-beating).
-- `random` — random legal play, sanity-check floor.
+- `random` — random legal play.
 
-Add a new strategy by writing a `(bid_fn, play_fn)` pair over `BidContext` / `PlayContext` and decorating it with `@register("my-name")`. The engine (`engine.py`) is pure: one Strategy per seat, no printing, no input, seedable.
-
-The tournament reports win rate, avg final score, contract-made %, nil %, blind %, bags per game, and avg bid/trick counts per side. By default seats are swapped between games to cancel dealing luck.
+Add a new one by writing a `(bid_fn, play_fn)` pair over `BidContext` / `PlayContext` and calling `register("my-name")((bid_fn, play_fn))`. Or, for parameterized families, write a `make_*` factory returning a `Strategy` (see `make_aggressive`).
 
 ## Files
 
 - `spades.py` — interactive game (UI, input, stat tracking).
-- `strategies.py` — Strategy registry + wrappers for existing AI.
-- `engine.py` — headless `play_hand` / `play_game`.
-- `tournament.py` — matchup CLI.
+- `strategies.py` — Strategy registry + `make_aggressive` factory.
+- `engine.py` — headless `play_hand` / `play_game` (pure, seedable, optional trace capture).
+- `tournament.py` — pairwise matchup CLI.
+- `sweep.py` — parameter sweep over a tunable knob.
+- `round_robin.py` — all-pairs round-robin with Elo ranking.
+- `replay.py` — pretty-print a saved game trace.
 - `~/spades/stats.json` — stat tracking (gitignored).
 - `~/spades/settings.json` — user settings (gitignored).
+- `traces/` — saved game replays (gitignored).
 
 ## Controls
 

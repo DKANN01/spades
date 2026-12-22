@@ -30,6 +30,10 @@ class HandResult:
     tricks_won: list[int]
     team_delta: list[int]
     team_bags_after: list[int]
+    # Populated only when trace=True
+    dealer: int = -1
+    starting_hands: Optional[list[list[str]]] = None  # per seat, list of "AS" strings
+    tricks: Optional[list[dict]] = None  # [{"leader": int, "plays": [[pid, "AS"], ...], "winner": int}]
 
 
 @dataclass
@@ -38,6 +42,7 @@ class GameResult:
     team_scores: list[int] = field(default_factory=lambda: [0, 0])
     team_bags: list[int] = field(default_factory=lambda: [0, 0])
     winner: int = -1  # 0 or 1
+    strategy_names: list[str] = field(default_factory=list)  # per seat 0..3
 
     @property
     def n_hands(self) -> int:
@@ -50,10 +55,13 @@ def play_hand(
     team_scores: list[int],
     team_bags: list[int],
     rules: dict,
+    trace: bool = False,
 ) -> HandResult:
     deck = new_deck()
     random.shuffle(deck)
     hands = [sort_hand(deck[i * 13:(i + 1) * 13]) for i in range(4)]
+    starting_hands = [[str(c) for c in h] for h in hands] if trace else None
+    trick_trace: list[dict] = [] if trace else None  # type: ignore[assignment]
 
     bids = [0] * 4
     blinds = [False] * 4
@@ -117,6 +125,12 @@ def play_hand(
         winner = trick[_winning_card(trick, lead_suit)][0]  # type: ignore[arg-type]
         for _, c in trick:
             played_cards.append(c)
+        if trace:
+            trick_trace.append({  # type: ignore[union-attr]
+                "leader": leader,
+                "plays": [[pid, str(c)] for pid, c in trick],
+                "winner": winner,
+            })
         tricks_won[winner] += 1
         leader = winner
 
@@ -132,6 +146,9 @@ def play_hand(
         tricks_won=tricks_won,
         team_delta=delta,
         team_bags_after=list(team_bags),
+        dealer=dealer,
+        starting_hands=starting_hands,
+        tricks=trick_trace,
     )
 
 
@@ -140,16 +157,17 @@ def play_game(
     rules: Optional[dict] = None,
     seed: Optional[int] = None,
     max_hands: int = 200,
+    trace: bool = False,
 ) -> GameResult:
     if rules is None:
         rules = DEFAULT_SETTINGS["rules"]
     if seed is not None:
         random.seed(seed)
-    result = GameResult()
+    result = GameResult(strategy_names=[s.name for s in strategies])
     dealer = random.randint(0, 3)
     target = rules["target_score"]
     while True:
-        hr = play_hand(strategies, dealer, result.team_scores, result.team_bags, rules)
+        hr = play_hand(strategies, dealer, result.team_scores, result.team_bags, rules, trace=trace)
         result.hands.append(hr)
         dealer = (dealer + 1) % 4
         s0, s1 = result.team_scores
@@ -162,3 +180,26 @@ def play_game(
     elif result.team_scores[1] > result.team_scores[0]:
         result.winner = 1
     return result
+
+
+def game_to_dict(gr: GameResult) -> dict:
+    """Serialize a GameResult (with traces) to a plain dict for JSON."""
+    return {
+        "strategy_names": gr.strategy_names,
+        "team_scores": gr.team_scores,
+        "team_bags": gr.team_bags,
+        "winner": gr.winner,
+        "hands": [
+            {
+                "dealer": h.dealer,
+                "bids": h.bids,
+                "blinds": h.blinds,
+                "tricks_won": h.tricks_won,
+                "team_delta": h.team_delta,
+                "team_bags_after": h.team_bags_after,
+                "starting_hands": h.starting_hands,
+                "tricks": h.tricks,
+            }
+            for h in gr.hands
+        ],
+    }

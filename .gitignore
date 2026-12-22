@@ -3,3 +3,4 @@ __pycache__/
 stats.json
 settings.json
 .DS_Store
+traces/

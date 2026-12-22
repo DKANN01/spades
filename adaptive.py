@@ -419,3 +419,25 @@ def make_adaptive_v13() -> Strategy:
 
 
 REGISTRY["adaptive-v13"] = make_adaptive_v13()
+
+
+# -------------------- v11 ablations: surgical smart_play fixes --------------------
+# v11a: fix void-aware guaranteed_winner only.
+# v11b: fix partner_nil_high only.
+# v11ab: both.
+
+def _v11_variant(name: str, fix_guaranteed: bool, fix_partner_nil: bool) -> Strategy:
+    from smart_play import make_smart_play
+    return Strategy(
+        name=name,
+        bid=adaptive_v7_bid,
+        play=make_smart_play(
+            fix_guaranteed=fix_guaranteed,
+            fix_partner_nil=fix_partner_nil,
+        ),
+    )
+
+
+REGISTRY["adaptive-v11a"] = _v11_variant("adaptive-v11a", True, False)
+REGISTRY["adaptive-v11b"] = _v11_variant("adaptive-v11b", False, True)
+REGISTRY["adaptive-v11ab"] = _v11_variant("adaptive-v11ab", True, True)

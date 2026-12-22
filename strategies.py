@@ -179,12 +179,12 @@ REGISTRY["aggressive-safe"] = _aggressive_safe
 
 # -------------------- Difficulty + partner presets --------------------
 
-DIFFICULTY_CHOICES = ("easy", "medium", "hard")
+DIFFICULTY_CHOICES = ("easy", "medium", "hard", "expert")
 PARTNER_STYLE_CHOICES = ("match", "aggressive", "conservative", "ev", "strong")
 
 
 def resolve_difficulty(difficulty: str) -> Strategy:
-    """Opponent strategy for a difficulty level. Backed by round-robin findings."""
+    """Opponent strategy for a difficulty level. Backed by gauntlet findings."""
     if difficulty == "easy":
         # Over-eager nils, noisy play; bagged often. Should be beatable.
         return make_aggressive(
@@ -193,18 +193,13 @@ def resolve_difficulty(difficulty: str) -> Strategy:
             name="opp[easy]",
         )
     if difficulty == "medium":
-        # EV-gated nil, moderate aggressiveness, light noise.
-        return make_aggressive(
-            aggressiveness=0.7, difficulty="medium",
-            nil_mode="ev", nil_ev_threshold=0.60,
-            difficulty_noise=0.12,
-            name="opp[medium]",
-        )
-    # hard: adaptive-v13 (v7 bid + ai_play + on_game_start/on_hand_end hooks).
-    # Same bid/play as v7 so still ~75% vs spades-online, but carries per-game
-    # observation state that stays idle against rule-based opponents and is
-    # intended for adapting to human patterns.
-    return REGISTRY["adaptive-v13"]
+        # spades-online: the standard rule-based engine as a reference opponent.
+        return REGISTRY["spades-online"]
+    if difficulty == "hard":
+        # adaptive-v11a: v7 bid + smart_play with void-guarded lead fix.
+        return REGISTRY["adaptive-v11a"]
+    # expert: adaptive-v7 (score-adaptive EV nil, strongest on the gauntlet).
+    return REGISTRY["adaptive-v7"]
 
 
 def resolve_partner(style: str, difficulty: str) -> Strategy:
@@ -221,7 +216,7 @@ def resolve_partner(style: str, difficulty: str) -> Strategy:
             name="partner[ev]",
         )
     if style == "strong":
-        return REGISTRY["adaptive-v13"]
+        return REGISTRY["adaptive-v7"]
     return resolve_difficulty(difficulty)
 
 

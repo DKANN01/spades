@@ -36,7 +36,7 @@ STATS_PATH = Path.home() / "spades" / "stats.json"
 SETTINGS_PATH = Path.home() / "spades" / "settings.json"
 
 DEFAULT_SETTINGS: dict = {
-    "difficulty": "hard",            # easy | medium | hard  -- drives opponents
+    "difficulty": "hard",            # easy | medium | hard | expert  -- drives opponents
     "partner_style": "match",        # match | aggressive | conservative | ev | strong
     "track_stats": True,
     "rules": {
@@ -50,7 +50,7 @@ DEFAULT_SETTINGS: dict = {
     },
 }
 
-DIFFICULTY_NOISE = {"easy": 0.5, "medium": 0.2, "hard": 0.0}
+DIFFICULTY_NOISE = {"easy": 0.5, "medium": 0.2, "hard": 0.0, "expert": 0.0}
 
 
 @dataclass(frozen=True)
@@ -1069,8 +1069,9 @@ def save_settings(settings: dict) -> None:
 
 DIFFICULTY_BLURB = {
     "easy":   "over-eager nils, noisy play, over-bags; beatable",
-    "medium": "EV-gated nil, moderate aggressiveness, light noise",
-    "hard":   "adaptive-v7: score-adaptive nil + strong bidder (beats spades-online ~75%)",
+    "medium": "spades-online: standard rule-based engine",
+    "hard":   "adaptive-v11a: smart_play with void-guarded leads",
+    "expert": "adaptive-v7: score-adaptive EV nil + strongest bidder (~75% vs spades-online)",
 }
 
 PARTNER_BLURB = {
@@ -1104,8 +1105,9 @@ def settings_menu(settings: dict) -> None:
             print("    easy    - " + DIFFICULTY_BLURB["easy"])
             print("    medium  - " + DIFFICULTY_BLURB["medium"])
             print("    hard    - " + DIFFICULTY_BLURB["hard"])
+            print("    expert  - " + DIFFICULTY_BLURB["expert"])
             v = input("  Difficulty: ").strip().lower()
-            if v in ("easy", "medium", "hard"):
+            if v in ("easy", "medium", "hard", "expert"):
                 settings["difficulty"] = v
                 save_settings(settings)
             else:

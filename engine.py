@@ -166,11 +166,23 @@ def play_game(
     if seed is not None:
         random.seed(seed)
     result = GameResult(strategy_names=[s.name for s in strategies])
+    seat_names = [s.name for s in strategies]
+    for s in strategies:
+        if s.on_game_start is not None:
+            s.on_game_start(seat_names)
     dealer = random.randint(0, 3)
     target = rules["target_score"]
     while True:
         hr = play_hand(strategies, dealer, result.team_scores, result.team_bags, rules, trace=trace)
         result.hands.append(hr)
+        hr_dict = {
+            "bids": hr.bids, "blinds": hr.blinds, "tricks_won": hr.tricks_won,
+            "team_delta": hr.team_delta, "team_bags_after": hr.team_bags_after,
+            "team_scores": list(result.team_scores),
+        }
+        for s in strategies:
+            if s.on_hand_end is not None:
+                s.on_hand_end(hr_dict)
         dealer = (dealer + 1) % 4
         s0, s1 = result.team_scores
         if max(s0, s1) >= target and s0 != s1:

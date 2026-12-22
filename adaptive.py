@@ -186,27 +186,32 @@ REGISTRY["adaptive-v6"] = Strategy(name="adaptive-v6", bid=adaptive_v6_bid, play
 # -------------------- v7: score-adaptive nil threshold --------------------
 # When behind: take more nil risk (lower threshold).
 # When ahead: refuse marginal nils (raise threshold).
+# Linear curve: threshold = clamp(center - slope*delta/100, lo, hi)
+
+def make_adaptive_v7(
+    center: float = 0.78,
+    slope: float = 0.06,
+    lo: float = 0.60,
+    hi: float = 0.92,
+) -> "Strategy":
+    def bid_fn(ctx: BidContext) -> tuple[int, bool]:
+        opp_nilled = any(b == 0 for b in ctx.opp_bids)
+        partner_nilled = ctx.partner_bid == 0
+        if not partner_nilled and not opp_nilled:
+            delta = ctx.team_score - ctx.opp_score
+            threshold = max(lo, min(hi, center + slope * delta / 100.0))
+            if nil_success_prob(ctx.hand) >= threshold:
+                return (0, False)
+        return spades_online_bid(
+            ctx.hand, ctx.team_score, ctx.opp_score, "hard", ctx.partner_bid
+        )
+    name = f"adaptive-v7[c={center},s={slope}]"
+    return Strategy(name=name, bid=bid_fn, play=_aggressive_play)
+
 
 def adaptive_v7_bid(ctx: BidContext) -> tuple[int, bool]:
-    opp_nilled = any(b == 0 for b in ctx.opp_bids)
-    partner_nilled = ctx.partner_bid == 0
-    if not partner_nilled and not opp_nilled:
-        delta = ctx.team_score - ctx.opp_score
-        if delta >= 150:
-            threshold = 0.90        # protect lead
-        elif delta >= 50:
-            threshold = 0.82
-        elif delta >= -50:
-            threshold = 0.78        # baseline
-        elif delta >= -150:
-            threshold = 0.70        # take some risk
-        else:
-            threshold = 0.60        # swing-for-fences
-        if nil_success_prob(ctx.hand) >= threshold:
-            return (0, False)
-    return spades_online_bid(
-        ctx.hand, ctx.team_score, ctx.opp_score, "hard", ctx.partner_bid
-    )
+    """Legacy direct call -- same as make_adaptive_v7() defaults."""
+    return make_adaptive_v7().bid(ctx)
 
 
 # -------------------- v8: bag-aware --------------------
@@ -255,3 +260,97 @@ def adaptive_v8_bid(ctx: BidContext) -> tuple[int, bool]:
 
 REGISTRY["adaptive-v7"] = Strategy(name="adaptive-v7", bid=adaptive_v7_bid, play=_aggressive_play)
 REGISTRY["adaptive-v8"] = Strategy(name="adaptive-v8", bid=adaptive_v8_bid, play=_aggressive_play)
+
+
+# -------------------- v10: stateful opponent observation --------------------
+# Tracks opp-team bagging / nilling / contract-setting rate within the game
+# and tightens or loosens our bidding in response.
+
+class _ObsState:
+    def __init__(self):
+        self.hands_seen = 0
+        self.opp_bags_accumulated = 0
+        self.opp_nils_attempted = 0
+        self.opp_nils_made = 0
+        self.opp_contracts_set = 0
+        self.opp_contracts_total = 0
+        self.my_team = None  # 0 or 1, learned from on_game_start context? no; from bid ctx
+
+
+def make_adaptive_v10() -> Strategy:
+    state = _ObsState()
+
+    def on_game_start(seat_names: list[str]) -> None:
+        state.__init__()
+
+    def on_hand_end(hr: dict) -> None:
+        state.hands_seen += 1
+        # Figure out my team from bid context cache (set on first bid).
+        if state.my_team is None:
+            return
+        opp_team = 1 - state.my_team
+        state.opp_bags_accumulated = hr["team_bags_after"][opp_team]
+        # Nils + contracts for opp team.
+        for p in range(4):
+            if (p % 2) == opp_team:
+                if hr["bids"][p] == 0:
+                    state.opp_nils_attempted += 1
+                    if hr["tricks_won"][p] == 0:
+                        state.opp_nils_made += 1
+        opp_members = [p for p in range(4) if (p % 2) == opp_team]
+        cb = sum(hr["bids"][p] for p in opp_members if hr["bids"][p] > 0)
+        ct = sum(hr["tricks_won"][p] for p in opp_members if hr["bids"][p] > 0)
+        if cb > 0:
+            state.opp_contracts_total += 1
+            if ct < cb:
+                state.opp_contracts_set += 1
+
+    def bid_fn(ctx: BidContext) -> tuple[int, bool]:
+        # Cache my team on first call.
+        if state.my_team is None:
+            state.my_team = ctx.player_idx % 2
+
+        opp_nilled = any(b == 0 for b in ctx.opp_bids)
+        partner_nilled = ctx.partner_bid == 0
+
+        # Nil threshold curve, with observation-based shade:
+        #  - If opps are near bag penalty, they'll self-destruct; safer to
+        #    protect our baseline by raising nil threshold.
+        #  - If opp nil rate is high so far, we expect them to keep trying;
+        #    no direct effect on our bid, but could later be used in play.
+        if not partner_nilled and not opp_nilled:
+            delta = ctx.team_score - ctx.opp_score
+            threshold = max(0.60, min(0.92, 0.78 + 0.06 * delta / 100.0))
+            # If opps are 2 bags from the penalty, don't bet the hand; let
+            # them hang themselves.
+            bag_pen = ctx.rules.get("bag_penalty_threshold", 10)
+            opp_bags_to_cliff = bag_pen - ctx.opp_bags
+            if opp_bags_to_cliff <= 2:
+                threshold = min(1.0, threshold + 0.05)
+            if nil_success_prob(ctx.hand) >= threshold:
+                return (0, False)
+
+        return spades_online_bid(
+            ctx.hand, ctx.team_score, ctx.opp_score, "hard", ctx.partner_bid
+        )
+
+    return Strategy(
+        name="adaptive-v10",
+        bid=bid_fn,
+        play=_aggressive_play,
+        on_game_start=on_game_start,
+        on_hand_end=on_hand_end,
+    )
+
+
+REGISTRY["adaptive-v10"] = make_adaptive_v10()
+
+
+# -------------------- v11: v7 bidding + smart_play --------------------
+
+def _v11_make():
+    from smart_play import smart_play
+    return Strategy(name="adaptive-v11", bid=adaptive_v7_bid, play=smart_play)
+
+
+REGISTRY["adaptive-v11"] = _v11_make()

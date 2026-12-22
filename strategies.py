@@ -65,6 +65,9 @@ class Strategy:
     name: str
     bid: BidFn
     play: PlayFn
+    # Optional hooks for stateful strategies. Engine calls these if present.
+    on_game_start: Optional[Callable[[list[str]], None]] = None
+    on_hand_end: Optional[Callable[[dict], None]] = None
 
 
 REGISTRY: dict[str, Strategy] = {}

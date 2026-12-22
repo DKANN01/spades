@@ -36,10 +36,9 @@ STATS_PATH = Path.home() / "spades" / "stats.json"
 SETTINGS_PATH = Path.home() / "spades" / "settings.json"
 
 DEFAULT_SETTINGS: dict = {
-    "difficulty": "hard",            # easy | medium | hard
+    "difficulty": "hard",            # easy | medium | hard  -- drives opponents
+    "partner_style": "match",        # match | aggressive | conservative | ev | strong
     "track_stats": True,
-    "ai_style": "aggressive",        # aggressive | spades-online
-    "ai_aggressiveness": 1.0,        # multiplier on nil/blind probabilities (0.0 = never, 1.0 = baseline, 2.0 = max) — only used for 'aggressive' style
     "rules": {
         "target_score": 500,
         "bag_penalty_threshold": 10,
@@ -732,7 +731,10 @@ def play_trick(
     played_cards: Optional[list[Card]] = None,
     team_scores: Optional[list[int]] = None,
     team_bags: Optional[list[int]] = None,
+    seat_strategies: Optional[dict] = None,
+    rules: Optional[dict] = None,
 ) -> tuple[int, bool]:
+    from strategies import PlayContext  # lazy import to avoid circular
     status_parts = []
     for p in range(4):
         tag = "B" if blinds[p] else ""
@@ -746,6 +748,19 @@ def play_trick(
         pid = (leader + i) % 4
         if pid == 0:
             card = human_play(hands[pid], trick, lead_suit, spades_broken)
+        elif seat_strategies is not None and pid in seat_strategies:
+            ctx = PlayContext(
+                hand=hands[pid], trick=trick, lead_suit=lead_suit,
+                spades_broken=spades_broken, player_idx=pid,
+                partner_idx=PARTNER[pid], bids=bids, blinds=blinds,
+                tricks_won=tricks_won, played_cards=played_cards or [],
+                rules=rules or {},
+            )
+            card = seat_strategies[pid].play(ctx)
+            # Safety net: fall back to any legal card if strategy misfires.
+            legal = legal_cards(hands[pid], lead_suit, spades_broken)
+            if card not in legal:
+                card = legal[0]
         else:
             card = ai_play(
                 hands[pid], trick, lead_suit, spades_broken,
@@ -853,10 +868,11 @@ def update_human_stats(stats: dict, bid: int, blind: bool, partner_bid: int, par
 
 
 def play_hand(dealer: int, team_scores: list[int], team_bags: list[int], stats: dict, settings: dict) -> None:
+    from strategies import build_seat_strategies, BidContext
     difficulty = settings["difficulty"]
-    aggr = float(settings.get("ai_aggressiveness", 1.0))
-    style = settings.get("ai_style", "aggressive")
+    partner_style = settings.get("partner_style", "match")
     rules = settings["rules"]
+    seat_strategies = build_seat_strategies(difficulty, partner_style)
     deck = new_deck()
     random.shuffle(deck)
     hands = [sort_hand(deck[i*13:(i+1)*13]) for i in range(4)]
@@ -881,12 +897,15 @@ def play_hand(dealer: int, team_scores: list[int], team_bags: list[int], stats: 
             pbid = bids[partner_p] if partner_p in has_bid else None
             pblind = blinds[partner_p] if partner_p in has_bid else False
             o_bids = [bids[p] for p in opp_ps if p in has_bid]
-            bid, blind = ai_bid(
-                hands[pid], team_scores[TEAM_OF[pid]], team_scores[1 - TEAM_OF[pid]],
-                difficulty, aggr, style,
+            ctx = BidContext(
+                hand=hands[pid], player_idx=pid, partner_idx=partner_p,
                 is_first_bidder=(i == 0), is_last_bidder=(i == 3),
                 partner_bid=pbid, partner_blind=pblind, opp_bids=o_bids,
+                team_score=team_scores[TEAM_OF[pid]],
+                opp_score=team_scores[1 - TEAM_OF[pid]],
+                rules=rules,
             )
+            bid, blind = seat_strategies[pid].bid(ctx)
             tag = " (BLIND)" if blind else ""
             print(f"  {c_player(pid)} bids {bid}{tag}")
         bids[pid] = bid
@@ -906,7 +925,11 @@ def play_hand(dealer: int, team_scores: list[int], team_bags: list[int], stats: 
     for t in range(13):
         print(f"\nTrick {t+1}:")
         hand_before = {p: list(hands[p]) for p in range(4)}
-        winner, spades_broken = play_trick(hands, leader, spades_broken, bids, blinds, tricks_won, difficulty, played_cards, team_scores, team_bags)
+        winner, spades_broken = play_trick(
+            hands, leader, spades_broken, bids, blinds, tricks_won,
+            difficulty, played_cards, team_scores, team_bags,
+            seat_strategies=seat_strategies, rules=rules,
+        )
         # Add the cards played this trick to memory
         for p in range(4):
             for c in hand_before[p]:
@@ -989,9 +1012,11 @@ def load_settings() -> dict:
             data = {}
     else:
         data = {}
-    # Merge with defaults
+    # Merge with defaults, ignoring keys that are no longer in the schema.
     merged = json.loads(json.dumps(DEFAULT_SETTINGS))
     for k, v in data.items():
+        if k not in merged:
+            continue
         if isinstance(v, dict) and isinstance(merged.get(k), dict):
             merged[k].update(v)
         else:
@@ -1004,14 +1029,28 @@ def save_settings(settings: dict) -> None:
     SETTINGS_PATH.write_text(json.dumps(settings, indent=2))
 
 
+DIFFICULTY_BLURB = {
+    "easy":   "over-eager nils, noisy play, over-bags; beatable",
+    "medium": "EV-gated nil, moderate aggressiveness, light noise",
+    "hard":   "spades-online engine (strongest in matchups)",
+}
+
+PARTNER_BLURB = {
+    "match":        "same strategy as the opponents' difficulty",
+    "aggressive":   "nils when hand looks safe; standard bidding",
+    "conservative": "never nils; plays it safe",
+    "ev":           "nil only when model estimates P(success) >= 0.55",
+    "strong":       "spades-online engine (independent of difficulty)",
+}
+
+
 def settings_menu(settings: dict) -> None:
     while True:
         print("\n===== Settings =====")
-        print(f"  1) Difficulty         : {settings['difficulty']}   (easy/medium/hard)")
-        print(f"  2) Track stats        : {'yes' if settings['track_stats'] else 'no'}")
-        print(f"  3) AI style           : {settings.get('ai_style', 'aggressive')}   (aggressive / spades-online)")
-        print(f"  4) AI aggressiveness  : {settings.get('ai_aggressiveness', 1.0)}   (only used for 'aggressive' style)")
-        print(f"  5) House rules")
+        print(f"  1) Difficulty       : {settings['difficulty']:<9}  [{DIFFICULTY_BLURB[settings['difficulty']]}]")
+        print(f"  2) Partner style    : {settings.get('partner_style', 'match'):<9}  [{PARTNER_BLURB[settings.get('partner_style', 'match')]}]")
+        print(f"  3) Track stats      : {'yes' if settings['track_stats'] else 'no'}")
+        print(f"  4) House rules")
         r = settings["rules"]
         print(f"       target_score         : {r['target_score']}")
         print(f"       bag_penalty_threshold: {r['bag_penalty_threshold']}")
@@ -1020,17 +1059,29 @@ def settings_menu(settings: dict) -> None:
         print(f"       nil_value            : {r['nil_value']}")
         print(f"       blind_multiplier     : {r['blind_multiplier']}")
         print(f"       blind_nil_multiplier : {r['blind_nil_multiplier']}")
-        print(f"  6) Reset to defaults")
-        print(f"  7) Back")
+        print(f"  5) Reset to defaults")
+        print(f"  6) Back")
         c = input("> ").strip()
         if c == "1":
-            v = input("  Difficulty (easy/medium/hard): ").strip().lower()
+            print("    easy    - " + DIFFICULTY_BLURB["easy"])
+            print("    medium  - " + DIFFICULTY_BLURB["medium"])
+            print("    hard    - " + DIFFICULTY_BLURB["hard"])
+            v = input("  Difficulty: ").strip().lower()
             if v in ("easy", "medium", "hard"):
                 settings["difficulty"] = v
                 save_settings(settings)
             else:
                 print("  Invalid.")
         elif c == "2":
+            for k, blurb in PARTNER_BLURB.items():
+                print(f"    {k:<13} - {blurb}")
+            v = input("  Partner style: ").strip().lower()
+            if v in PARTNER_BLURB:
+                settings["partner_style"] = v
+                save_settings(settings)
+            else:
+                print("  Invalid.")
+        elif c == "3":
             v = input("  Track stats? (y/n): ").strip().lower()
             if v in ("y", "yes"):
                 settings["track_stats"] = True
@@ -1038,25 +1089,7 @@ def settings_menu(settings: dict) -> None:
             elif v in ("n", "no"):
                 settings["track_stats"] = False
                 save_settings(settings)
-        elif c == "3":
-            v = input("  AI style (aggressive / spades-online): ").strip().lower()
-            if v in ("aggressive", "spades-online"):
-                settings["ai_style"] = v
-                save_settings(settings)
-            else:
-                print("  Invalid.")
         elif c == "4":
-            raw = input("  AI aggressiveness (float 0.0 - 2.0): ").strip()
-            try:
-                v = float(raw)
-                if 0.0 <= v <= 2.0:
-                    settings["ai_aggressiveness"] = v
-                    save_settings(settings)
-                else:
-                    print("  Out of range.")
-            except ValueError:
-                print("  Not a number.")
-        elif c == "5":
             key = input("  Which rule key to edit (or blank to cancel): ").strip()
             if key and key in settings["rules"]:
                 raw = input(f"  New value for {key} (integer): ").strip()
@@ -1067,13 +1100,13 @@ def settings_menu(settings: dict) -> None:
                     print("  Not an integer.")
             elif key:
                 print("  Unknown key.")
-        elif c == "6":
+        elif c == "5":
             confirm = input("  Reset all settings to defaults? (y/n): ").strip().lower()
             if confirm in ("y", "yes"):
                 settings.clear()
                 settings.update(json.loads(json.dumps(DEFAULT_SETTINGS)))
                 save_settings(settings)
-        elif c == "7":
+        elif c == "6":
             return
 
 
@@ -1084,7 +1117,8 @@ def main() -> None:
     print("Spades Simulator - you vs 3 AI (partner across).")
     while True:
         mode = "tracked" if settings["track_stats"] else "untracked"
-        print(f"\n[difficulty={settings['difficulty']}, {mode}]")
+        partner = settings.get("partner_style", "match")
+        print(f"\n[difficulty={settings['difficulty']}, partner={partner}, {mode}]")
         print("(p)lay game, (s)tats, (o)ptions/settings, (q)uit?")
         c = input("> ").strip().lower()
         if c == "p":

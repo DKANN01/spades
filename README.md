@@ -22,7 +22,19 @@ Type `quit` at any prompt to exit.
 - **Nil + Blind Nil**: ±100 / ±200.
 - **Bag counter** per team with 10-bag penalty.
 - **Stat tracking**: success rate on nil bids, blind bids, hands made, etc. Persisted to `~/spades/stats.json`.
-- **Settings menu**: difficulty, stat tracking, AI style, AI aggressiveness, house rules (scoring tunables).
+- **Settings menu**: difficulty, partner AI style, stat tracking, house rules.
+
+### Difficulty levels (opponents at seats W & E)
+- **easy** — over-eager nils, noisy play, over-bags. Beatable with reasonable play.
+- **medium** — EV-gated nil, moderate aggressiveness, light noise.
+- **hard** — the `spades-online` engine (strongest in our round-robin).
+
+### Partner styles (seat N, independent of difficulty)
+- **match** — same strategy as the opponents' difficulty (default).
+- **aggressive** — nils when hand looks safe; standard bidding.
+- **conservative** — never nils; plays it safe.
+- **ev** — nil only when model estimates P(success) ≥ 0.55.
+- **strong** — `spades-online`, regardless of difficulty.
 
 ## AI strategy framework
 

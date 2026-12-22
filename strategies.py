@@ -148,6 +148,58 @@ _aggressive_safe = make_aggressive(0.0, "hard", name="aggressive-safe")
 REGISTRY["aggressive-safe"] = _aggressive_safe
 
 
+# -------------------- Difficulty + partner presets --------------------
+
+DIFFICULTY_CHOICES = ("easy", "medium", "hard")
+PARTNER_STYLE_CHOICES = ("match", "aggressive", "conservative", "ev", "strong")
+
+
+def resolve_difficulty(difficulty: str) -> Strategy:
+    """Opponent strategy for a difficulty level. Backed by round-robin findings."""
+    if difficulty == "easy":
+        # Over-eager nils, noisy play; bagged often. Should be beatable.
+        return make_aggressive(
+            aggressiveness=1.5, difficulty="easy",
+            nil_danger_cap=5, difficulty_noise=0.35,
+            name="opp[easy]",
+        )
+    if difficulty == "medium":
+        # EV-gated nil, moderate aggressiveness, light noise.
+        return make_aggressive(
+            aggressiveness=0.7, difficulty="medium",
+            nil_mode="ev", nil_ev_threshold=0.60,
+            difficulty_noise=0.12,
+            name="opp[medium]",
+        )
+    # hard: the strongest strategy in round-robin.
+    return REGISTRY["spades-online"]
+
+
+def resolve_partner(style: str, difficulty: str) -> Strategy:
+    """Partner strategy for a given style. 'match' falls back to difficulty level."""
+    if style == "match":
+        return resolve_difficulty(difficulty)
+    if style == "aggressive":
+        return make_aggressive(aggressiveness=1.0, name="partner[aggressive]")
+    if style == "conservative":
+        return make_aggressive(aggressiveness=0.0, name="partner[conservative]")
+    if style == "ev":
+        return make_aggressive(
+            aggressiveness=1.0, nil_mode="ev", nil_ev_threshold=0.55,
+            name="partner[ev]",
+        )
+    if style == "strong":
+        return REGISTRY["spades-online"]
+    return resolve_difficulty(difficulty)
+
+
+def build_seat_strategies(difficulty: str, partner_style: str) -> dict[int, Strategy]:
+    """Map AI seats to strategies. Seat 0 = human (not included)."""
+    opp = resolve_difficulty(difficulty)
+    partner = resolve_partner(partner_style, difficulty)
+    return {1: opp, 2: partner, 3: opp}
+
+
 # -------------------- spades-online (port) --------------------
 
 def _spades_online_bid(ctx: BidContext) -> tuple[int, bool]:

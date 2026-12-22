@@ -70,14 +70,34 @@ python3 replay.py traces/game_017_margin40.json --summary # just per-hand
 python3 replay.py traces/game_017_margin40.json --hand 5  # just hand 5
 ```
 
-### Parameter sweep
+### Parameter sweep (1-D)
 
 ```bash
 python3 sweep.py --vary aggressiveness --values 0.0,0.3,0.6,1.0,1.5 \
     --opponent spades-online --games 50
 ```
 
-Reports win rate per value with 95% Wilson CI bars. Extend `sweep.py` to add more knobs as new tunables are introduced in `make_aggressive(...)`.
+Reports win rate per value with 95% Wilson CI bars.
+
+### Parameter sweep (2-D heatmap)
+
+```bash
+python3 sweep2d.py \
+    --x nil_danger_cap --x-values 1,2,3,4 \
+    --y aggressiveness --y-values 0.3,0.6,1.0,1.5 \
+    --opponent spades-online --games 20
+```
+
+Any key in `tunable.AGGRESSIVE_DEFAULTS` is a valid axis (nil_danger_cap, nil_mode, nil_ev_threshold, partner_shade_threshold, blind_prob_b100, etc.). Cells are colored by win rate.
+
+### Decision diff between two strategies
+
+```bash
+python3 diff.py aggressive aggressive-ev --hands 50
+python3 diff.py aggressive basic --hands 30 --show-plays
+```
+
+Replays the same hands under both strategies and reports where they bid or play differently — great for spotting what a change is actually doing.
 
 ### Round-robin + Elo
 
@@ -90,21 +110,28 @@ Every pair plays `--games` games, seats swapped game-by-game. Reports an Elo tab
 
 ### Registered strategies (`strategies.py`)
 
-- `aggressive` — the main engine described above.
+- `aggressive` — baseline aggressive engine (legacy nil probabilities).
+- `aggressive-ev` — same, but nil gated on an EV probability model (`tunable.nil_success_prob`).
+- `aggressive-safe` — same, but never nils (aggressiveness=0).
 - `spades-online` — ported SimpleBrain logic.
-- `basic` — deterministic baseline (bid `estimate_tricks`, play lowest legal / minimum-beating).
+- `basic` — deterministic baseline.
 - `random` — random legal play.
 
-Add a new one by writing a `(bid_fn, play_fn)` pair over `BidContext` / `PlayContext` and calling `register("my-name")((bid_fn, play_fn))`. Or, for parameterized families, write a `make_*` factory returning a `Strategy` (see `make_aggressive`).
+Add a one-off strategy by writing a `(bid_fn, play_fn)` pair over `BidContext` / `PlayContext` and calling `register("my-name")((bid_fn, play_fn))`.
+
+Add a parameterized family by extending `tunable.AGGRESSIVE_DEFAULTS` and using `make_aggressive(**knobs)` (see `strategies.py` for examples). Any knob you add becomes sweepable by `sweep.py` / `sweep2d.py` automatically.
 
 ## Files
 
 - `spades.py` — interactive game (UI, input, stat tracking).
 - `strategies.py` — Strategy registry + `make_aggressive` factory.
+- `tunable.py` — parameterized bidder + EV-based nil-success model.
 - `engine.py` — headless `play_hand` / `play_game` (pure, seedable, optional trace capture).
 - `tournament.py` — pairwise matchup CLI.
-- `sweep.py` — parameter sweep over a tunable knob.
+- `sweep.py` — 1-D parameter sweep.
+- `sweep2d.py` — 2-D parameter sweep (ASCII heatmap).
 - `round_robin.py` — all-pairs round-robin with Elo ranking.
+- `diff.py` — decision-level diff between two strategies.
 - `replay.py` — pretty-print a saved game trace.
 - `~/spades/stats.json` — stat tracking (gitignored).
 - `~/spades/settings.json` — user settings (gitignored).

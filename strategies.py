@@ -101,19 +101,25 @@ def make_aggressive(
     aggressiveness: float = 1.0,
     difficulty: str = "hard",
     name: Optional[str] = None,
+    **params,
 ) -> Strategy:
-    """Factory for the aggressive strategy with tunable knobs.
+    """Factory for the aggressive strategy.
 
-    aggressiveness: scales nil/blind-nil probabilities (0 = never nil, 1 = baseline, 2 = max).
-    difficulty: "easy"/"medium"/"hard" controls noise in bid and play.
+    aggressiveness: scales nil/blind-nil probabilities.
+    difficulty: "easy"/"medium"/"hard" controls noise in play (bid noise via param).
+    Other keyword args override any key in tunable.AGGRESSIVE_DEFAULTS, e.g.
+    nil_danger_cap=2, nil_mode="ev", nil_ev_threshold=0.65.
     """
+    from tunable import tunable_aggressive_bid, AGGRESSIVE_DEFAULTS
+    full_params = {**AGGRESSIVE_DEFAULTS, "aggressiveness": aggressiveness, **params}
+
     def bid_fn(ctx: BidContext) -> tuple[int, bool]:
-        return ai_bid(
+        return tunable_aggressive_bid(
             ctx.hand, ctx.team_score, ctx.opp_score,
-            difficulty=difficulty, aggressiveness=aggressiveness, style="aggressive",
-            is_first_bidder=ctx.is_first_bidder, is_last_bidder=ctx.is_last_bidder,
             partner_bid=ctx.partner_bid, partner_blind=ctx.partner_blind,
             opp_bids=ctx.opp_bids,
+            is_first_bidder=ctx.is_first_bidder, is_last_bidder=ctx.is_last_bidder,
+            params=full_params,
         )
 
     def play_fn(ctx: PlayContext) -> Card:
@@ -123,13 +129,23 @@ def make_aggressive(
             difficulty=difficulty, played_cards=ctx.played_cards,
         )
 
-    nm = name or f"aggressive[a={aggressiveness},d={difficulty}]"
-    return Strategy(name=nm, bid=bid_fn, play=play_fn)
+    if name is None:
+        extras = ",".join(f"{k}={v}" for k, v in params.items())
+        name = f"aggressive[a={aggressiveness}" + (f",{extras}" if extras else "") + "]"
+    return Strategy(name=name, bid=bid_fn, play=play_fn)
 
 
 _aggressive_default = make_aggressive(1.0, "hard", name="aggressive")
 REGISTRY["aggressive"] = _aggressive_default
 _aggressive_bid = _aggressive_default.bid
+
+# EV-gated nil variant
+_aggressive_ev = make_aggressive(1.0, "hard", name="aggressive-ev", nil_mode="ev", nil_ev_threshold=0.60)
+REGISTRY["aggressive-ev"] = _aggressive_ev
+
+# Conservative (no nil) baseline
+_aggressive_safe = make_aggressive(0.0, "hard", name="aggressive-safe")
+REGISTRY["aggressive-safe"] = _aggressive_safe
 
 
 # -------------------- spades-online (port) --------------------

@@ -95,9 +95,11 @@ def play_hand(
     leader = first
     spades_broken = False
     played_cards: list[Card] = []
+    past_tricks: list[dict] = []
     for _t in range(13):
         trick: list[tuple[int, Card]] = []
         lead_suit: Optional[str] = None
+        trick_leader = leader
         for i in range(4):
             pid = (leader + i) % 4
             ctx = PlayContext(
@@ -112,6 +114,7 @@ def play_hand(
                 tricks_won=tricks_won,
                 played_cards=played_cards,
                 rules=rules,
+                past_tricks=past_tricks,
             )
             card = strategies[pid].play(ctx)
             legal = legal_cards(hands[pid], lead_suit, spades_broken)
@@ -127,6 +130,12 @@ def play_hand(
         winner = trick[_winning_card(trick, lead_suit)][0]  # type: ignore[arg-type]
         for _, c in trick:
             played_cards.append(c)
+        past_tricks.append({
+            "leader": trick_leader,
+            "lead_suit": lead_suit,
+            "plays": list(trick),
+            "winner": winner,
+        })
         if trace:
             trick_trace.append({  # type: ignore[union-attr]
                 "leader": leader,

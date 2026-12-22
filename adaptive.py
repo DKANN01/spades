@@ -346,7 +346,7 @@ def make_adaptive_v10() -> Strategy:
 REGISTRY["adaptive-v10"] = make_adaptive_v10()
 
 
-# -------------------- v11: v7 bidding + smart_play --------------------
+# -------------------- v11: v7 bidding + legacy "voids" (placeholder) --------------------
 
 def _v11_make():
     from smart_play import smart_play
@@ -354,3 +354,68 @@ def _v11_make():
 
 
 REGISTRY["adaptive-v11"] = _v11_make()
+
+
+# -------------------- v12: v7 bid + smart_play (per-trick aware) + stateful hooks --------------------
+
+def make_adaptive_v12() -> Strategy:
+    """Full bundle: v7's score-adaptive bid, v10's observation hooks, and
+    smart_play (which uses PlayContext.past_tricks for void inference)."""
+    from smart_play import smart_play
+    state = _ObsState()
+
+    def on_game_start(seat_names):
+        state.__init__()
+
+    def on_hand_end(hr):
+        state.hands_seen += 1
+
+    def bid_fn(ctx: BidContext):
+        return make_adaptive_v7().bid(ctx)
+
+    return Strategy(
+        name="adaptive-v12",
+        bid=bid_fn,
+        play=smart_play,
+        on_game_start=on_game_start,
+        on_hand_end=on_hand_end,
+    )
+
+
+REGISTRY["adaptive-v12"] = make_adaptive_v12()
+
+
+# -------------------- v13: hard-mode default --------------------
+# v7's proven bid + proven ai_play + stateful hooks that observe opp patterns
+# across hands within a game. The hooks are harmless vs rule-based opponents
+# but provide hand-count / score-trajectory context that human-adaptive logic
+# can later use.
+
+def make_adaptive_v13() -> Strategy:
+    state = _ObsState()
+
+    def on_game_start(seat_names):
+        state.__init__()
+
+    def on_hand_end(hr):
+        state.hands_seen += 1
+        # Opp-team bag accumulation (for future bag-cliff play-side logic).
+        # Team-of-me is inferred lazily on first bid.
+        if state.my_team is not None:
+            state.opp_bags_accumulated = hr["team_bags_after"][1 - state.my_team]
+
+    def bid_fn(ctx: BidContext):
+        if state.my_team is None:
+            state.my_team = ctx.player_idx % 2
+        return make_adaptive_v7().bid(ctx)
+
+    return Strategy(
+        name="adaptive-v13",
+        bid=bid_fn,
+        play=_aggressive_play,
+        on_game_start=on_game_start,
+        on_hand_end=on_hand_end,
+    )
+
+
+REGISTRY["adaptive-v13"] = make_adaptive_v13()

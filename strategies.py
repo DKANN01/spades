@@ -54,6 +54,30 @@ class PlayContext:
     tricks_won: list[int]
     played_cards: list[Card]
     rules: dict
+    # Per-trick history for this hand. Each entry: {"leader": int,
+    # "plays": [(pid, Card), ...], "winner": int, "lead_suit": str}.
+    # The current (in-progress) trick is NOT included; it's in `trick`.
+    past_tricks: list[dict] = None  # type: ignore[assignment]
+
+    def __post_init__(self):
+        if self.past_tricks is None:
+            self.past_tricks = []
+
+    def voids_by_seat(self) -> dict[int, set[str]]:
+        """Inferred voids: a seat that played off-suit to a lead is void of
+        that lead suit from then on."""
+        out: dict[int, set[str]] = {p: set() for p in range(4)}
+        for t in self.past_tricks:
+            lead = t["lead_suit"]
+            for pid, c in t["plays"][1:]:
+                if c.suit != lead:
+                    out[pid].add(lead)
+        # Also inspect the current in-progress trick.
+        if self.lead_suit and self.trick:
+            for pid, c in self.trick[1:]:
+                if c.suit != self.lead_suit:
+                    out[pid].add(self.lead_suit)
+        return out
 
 
 BidFn = Callable[[BidContext], tuple[int, bool]]
@@ -176,9 +200,11 @@ def resolve_difficulty(difficulty: str) -> Strategy:
             difficulty_noise=0.12,
             name="opp[medium]",
         )
-    # hard: adaptive-v7 (score-adaptive EV nil over spades-online bid).
-    # Beats spades-online ~75% in 100-game matches.
-    return REGISTRY["adaptive-v7"]
+    # hard: adaptive-v13 (v7 bid + ai_play + on_game_start/on_hand_end hooks).
+    # Same bid/play as v7 so still ~75% vs spades-online, but carries per-game
+    # observation state that stays idle against rule-based opponents and is
+    # intended for adapting to human patterns.
+    return REGISTRY["adaptive-v13"]
 
 
 def resolve_partner(style: str, difficulty: str) -> Strategy:
@@ -195,7 +221,7 @@ def resolve_partner(style: str, difficulty: str) -> Strategy:
             name="partner[ev]",
         )
     if style == "strong":
-        return REGISTRY["adaptive-v7"]
+        return REGISTRY["adaptive-v13"]
     return resolve_difficulty(difficulty)
 
 

@@ -733,6 +733,7 @@ def play_trick(
     team_bags: Optional[list[int]] = None,
     seat_strategies: Optional[dict] = None,
     rules: Optional[dict] = None,
+    past_tricks: Optional[list] = None,
 ) -> tuple[int, bool]:
     from strategies import PlayContext  # lazy import to avoid circular
     status_parts = []
@@ -755,6 +756,7 @@ def play_trick(
                 partner_idx=PARTNER[pid], bids=bids, blinds=blinds,
                 tricks_won=tricks_won, played_cards=played_cards or [],
                 rules=rules or {},
+                past_tricks=past_tricks or [],
             )
             card = seat_strategies[pid].play(ctx)
             # Safety net: fall back to any legal card if strategy misfires.
@@ -781,6 +783,13 @@ def play_trick(
     print(render_trick(trick))
     verb = "win" if winner == 0 else "wins"
     print(f"\n  -> {c_player(winner)} {verb} the trick.\n")
+    if past_tricks is not None:
+        past_tricks.append({
+            "leader": leader,
+            "lead_suit": lead_suit,
+            "plays": list(trick),
+            "winner": winner,
+        })
     return winner, spades_broken
 
 
@@ -867,12 +876,13 @@ def update_human_stats(stats: dict, bid: int, blind: bool, partner_bid: int, par
             stats["bids_set"] += 1
 
 
-def play_hand(dealer: int, team_scores: list[int], team_bags: list[int], stats: dict, settings: dict) -> None:
+def play_hand(dealer: int, team_scores: list[int], team_bags: list[int], stats: dict, settings: dict, seat_strategies: Optional[dict] = None) -> None:
     from strategies import build_seat_strategies, BidContext
     difficulty = settings["difficulty"]
     partner_style = settings.get("partner_style", "match")
     rules = settings["rules"]
-    seat_strategies = build_seat_strategies(difficulty, partner_style)
+    if seat_strategies is None:
+        seat_strategies = build_seat_strategies(difficulty, partner_style)
     deck = new_deck()
     random.shuffle(deck)
     hands = [sort_hand(deck[i*13:(i+1)*13]) for i in range(4)]
@@ -924,6 +934,7 @@ def play_hand(dealer: int, team_scores: list[int], team_bags: list[int], stats: 
     leader = first
     spades_broken = False
     played_cards: list[Card] = []
+    past_tricks: list[dict] = []
     for t in range(13):
         print(f"\nTrick {t+1}:")
         hand_before = {p: list(hands[p]) for p in range(4)}
@@ -931,6 +942,7 @@ def play_hand(dealer: int, team_scores: list[int], team_bags: list[int], stats: 
             hands, leader, spades_broken, bids, blinds, tricks_won,
             difficulty, played_cards, team_scores, team_bags,
             seat_strategies=seat_strategies, rules=rules,
+            past_tricks=past_tricks,
         )
         # Add the cards played this trick to memory
         for p in range(4):
@@ -977,13 +989,37 @@ def play_hand(dealer: int, team_scores: list[int], team_bags: list[int], stats: 
 
 
 def play_game(stats: dict, settings: dict) -> None:
+    from strategies import build_seat_strategies
     team_scores = [0, 0]
     team_bags = [0, 0]
     dealer = random.randint(0, 3)
     target = settings["rules"]["target_score"]
+    # Build strategies once and fire game-start hooks so stateful strategies
+    # reset their per-game observation state. We rebuild per hand inside
+    # play_hand (for simplicity of UI flow) but ALSO keep these around for
+    # firing per-hand hooks here.
+    seat_strategies = build_seat_strategies(settings["difficulty"], settings.get("partner_style", "match"))
+    seat_names = ["You"] + [seat_strategies[i].name for i in (1, 2, 3)]
+    for s in seat_strategies.values():
+        if s.on_game_start is not None:
+            s.on_game_start(seat_names)
     try:
         while max(team_scores) < target or team_scores[0] == team_scores[1]:
-            play_hand(dealer, team_scores, team_bags, stats, settings)
+            bags_before = list(team_bags)
+            scores_before = list(team_scores)
+            play_hand(dealer, team_scores, team_bags, stats, settings, seat_strategies=seat_strategies)
+            hr_dict = {
+                "team_scores": list(team_scores),
+                "team_bags_after": list(team_bags),
+                "team_bags_delta": [team_bags[i] - bags_before[i] for i in range(2)],
+                "score_delta": [team_scores[i] - scores_before[i] for i in range(2)],
+            }
+            for s in seat_strategies.values():
+                if s.on_hand_end is not None:
+                    try:
+                        s.on_hand_end(hr_dict)
+                    except Exception:
+                        pass
             dealer = (dealer + 1) % 4
     except QuitGame:
         print("\n(Game abandoned. This incomplete game is not counted in stats.)")

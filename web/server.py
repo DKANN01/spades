@@ -56,6 +56,24 @@ class StartRoomReq(BaseModel):
     token: str
 
 
+class RoomBidReq(BaseModel):
+    seat: int
+    token: str
+    bid: int
+    blind: bool = False
+
+
+class RoomPlayReq(BaseModel):
+    seat: int
+    token: str
+    card: str
+
+
+class RoomActReq(BaseModel):
+    seat: int
+    token: str
+
+
 def _get(game_id: str) -> WebGame:
     g = GAMES.get(game_id)
     if g is None:
@@ -79,7 +97,7 @@ def get_state(game_id: str) -> dict:
 def post_bid(game_id: str, req: BidReq) -> dict:
     g = _get(game_id)
     try:
-        g.apply_bid(req.bid, req.blind)
+        g.apply_bid(0, req.bid, req.blind)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     return g.to_dict()
@@ -89,7 +107,7 @@ def post_bid(game_id: str, req: BidReq) -> dict:
 def post_play(game_id: str, req: PlayReq) -> dict:
     g = _get(game_id)
     try:
-        g.apply_play(req.card)
+        g.apply_play(0, req.card)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     return g.to_dict()
@@ -167,13 +185,93 @@ def room_start(code: str, req: StartRoomReq) -> dict:
         raise HTTPException(status_code=403, detail="only the host can start")
     if room.game_id is not None:
         raise HTTPException(status_code=400, detail="game already started")
-    # Empty seats become AIs. The WebGame itself doesn't know which seats
-    # are human vs AI — that's enforced at the request layer.
-    g = WebGame(difficulty=room.difficulty, partner_style=room.partner_style)
+    human_seats = {i for i, s in enumerate(room.seats) if s.filled}
+    g = WebGame(
+        difficulty=room.difficulty,
+        partner_style=room.partner_style,
+        human_seats=human_seats,
+    )
     GAMES[g.game_id] = g
     room.game_id = g.game_id
     room.touch()
     return room.public_view()
+
+
+# ---------- In-game room actions (routed by seat + token) ----------
+
+def _room_player_names(room: rooms.Room) -> list[str]:
+    return [
+        (s.name if s.filled else "AI")
+        for s in room.seats
+    ]
+
+
+def _room_game(code: str, seat: int, token: str) -> tuple[rooms.Room, WebGame]:
+    try:
+        room = rooms.verify_seat(code, seat, token)
+    except ValueError as e:
+        raise HTTPException(status_code=403, detail=str(e))
+    if room.game_id is None:
+        raise HTTPException(status_code=400, detail="game not started yet")
+    g = GAMES.get(room.game_id)
+    if g is None:
+        raise HTTPException(status_code=404, detail="game expired")
+    return room, g
+
+
+@app.get("/api/room/{code}/state")
+def room_game_state(code: str, seat: int, token: str) -> dict:
+    room, g = _room_game(code, seat, token)
+    return {
+        **g.to_dict(seat=seat, player_names=_room_player_names(room)),
+        "room": room.public_view(),
+    }
+
+
+@app.post("/api/room/{code}/bid")
+def room_bid(code: str, req: RoomBidReq) -> dict:
+    room, g = _room_game(code, req.seat, req.token)
+    try:
+        g.apply_bid(req.seat, req.bid, req.blind)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return {
+        **g.to_dict(seat=req.seat, player_names=_room_player_names(room)),
+        "room": room.public_view(),
+    }
+
+
+@app.post("/api/room/{code}/play")
+def room_play(code: str, req: RoomPlayReq) -> dict:
+    room, g = _room_game(code, req.seat, req.token)
+    try:
+        g.apply_play(req.seat, req.card)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return {
+        **g.to_dict(seat=req.seat, player_names=_room_player_names(room)),
+        "room": room.public_view(),
+    }
+
+
+@app.post("/api/room/{code}/next_trick")
+def room_next_trick(code: str, req: RoomActReq) -> dict:
+    room, g = _room_game(code, req.seat, req.token)
+    g.next_trick()
+    return {
+        **g.to_dict(seat=req.seat, player_names=_room_player_names(room)),
+        "room": room.public_view(),
+    }
+
+
+@app.post("/api/room/{code}/next_hand")
+def room_next_hand(code: str, req: RoomActReq) -> dict:
+    room, g = _room_game(code, req.seat, req.token)
+    g.next_hand()
+    return {
+        **g.to_dict(seat=req.seat, player_names=_room_player_names(room)),
+        "room": room.public_view(),
+    }
 
 
 @app.get("/")

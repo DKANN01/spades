@@ -2,7 +2,23 @@
 
 const SUIT_CHAR = { C: "\u2663", D: "\u2666", H: "\u2665", S: "\u2660" };
 const SUIT_RED = new Set(["H", "D"]);
-const SEAT_CLASS = { 0: "p-you", 1: "p-west", 2: "p-partner", 3: "p-east" };
+// Position-based color classes. Position 0 = you (bottom), 1 = west (left),
+// 2 = partner (top), 3 = east (right). An absolute seat index maps to a
+// position by subtracting the current viewer's seat.
+const POSITION_CLASS = ["p-you", "p-west", "p-partner", "p-east"];
+const POSITION_LABELS = ["You", "West", "Partner", "East"];
+
+function viewerSeat() {
+  return state && typeof state.your_seat === "number" ? state.your_seat : 0;
+}
+function positionOf(seat) {
+  return ((seat - viewerSeat()) + 4) % 4;
+}
+function seatColorClass(seat) {
+  return POSITION_CLASS[positionOf(seat)];
+}
+// Kept for callers that still pass absolute seat indexes directly.
+const SEAT_CLASS = new Proxy({}, { get: (_, k) => seatColorClass(Number(k)) });
 
 const app = document.getElementById("app");
 const scoreEl = document.getElementById("score");
@@ -33,6 +49,37 @@ function cancelAutoAdvance() {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// --- API routing: single-player hits /api/<action>/<game_id>; multiplayer
+// routes through /api/room/<code>/<action> with seat+token. ---
+function mpAuth() {
+  return { seat: mpSeat, token: mpToken };
+}
+async function apiBid(bid, blind) {
+  if (mpRoom)
+    return api(`/api/room/${mpRoom.code}/bid`, { ...mpAuth(), bid, blind });
+  return api(`/api/bid/${gameId}`, { bid, blind });
+}
+async function apiPlay(card) {
+  if (mpRoom)
+    return api(`/api/room/${mpRoom.code}/play`, { ...mpAuth(), card });
+  return api(`/api/play/${gameId}`, { card });
+}
+async function apiNextTrick() {
+  if (mpRoom)
+    return api(`/api/room/${mpRoom.code}/next_trick`, { ...mpAuth() });
+  return api(`/api/next_trick/${gameId}`);
+}
+async function apiNextHand() {
+  if (mpRoom)
+    return api(`/api/room/${mpRoom.code}/next_hand`, { ...mpAuth() });
+  return api(`/api/next_hand/${gameId}`);
+}
+async function apiGetState() {
+  if (mpRoom)
+    return api(`/api/room/${mpRoom.code}/state?seat=${mpSeat}&token=${encodeURIComponent(mpToken)}`);
+  return api(`/api/state/${gameId}`);
+}
+
 function showRulesModal() {
   const tpl = document.getElementById("tpl-rules");
   const node = tpl.content.cloneNode(true).firstElementChild;
@@ -53,11 +100,14 @@ function quitToHome({ confirmFirst = true } = {}) {
     if (!confirm("Quit this game? Your progress will be lost.")) return;
   }
   cancelAutoAdvance();
+  stopMpGamePolling();
+  stopMpPolling();
   displayTrick = [];
   displayTrickIdx = 0;
   localStorage.removeItem("spades.gameId");
   gameId = null;
   state = null;
+  mpRoom = null; mpToken = null; mpSeat = null;
   renderLanding();
 }
 
@@ -179,6 +229,7 @@ function stopMpPolling() {
 
 function leaveLobby() {
   stopMpPolling();
+  stopMpGamePolling();
   mpRoom = null; mpToken = null; mpSeat = null;
   renderLanding();
 }
@@ -263,21 +314,37 @@ async function pollRoom() {
     mpRoom = { ...r, you: { seat: mpSeat, token: mpToken } };
     if (mpRoom.started) {
       stopMpPolling();
-      // Game kick-off handled in a later step; for now just show a
-      // placeholder so we can at least confirm the signal.
-      app.innerHTML = "";
-      const msg = el("div", "mono-text",
-        "Game started — multiplayer play UI coming next step.");
-      msg.style.cssText = "color:#fff;padding:40px;text-align:center;font-family:monospace;";
-      app.appendChild(msg);
+      await enterMultiplayerGame();
       return;
     }
     renderLobby();
   } catch (e) {
-    // Room may have expired; back out.
     console.warn("poll failed", e);
     stopMpPolling();
   }
+}
+
+// --- Multiplayer game loop ---
+let mpGamePollTimer = null;
+
+async function enterMultiplayerGame() {
+  const s = await apiGetState();
+  setState(s);
+  // Continuous poll so we see other players acting. When it's our turn
+  // this mostly redundantly confirms server state; cheap enough on a
+  // single-process app for a handful of concurrent players.
+  if (mpGamePollTimer) clearInterval(mpGamePollTimer);
+  mpGamePollTimer = setInterval(async () => {
+    if (!mpRoom) { clearInterval(mpGamePollTimer); mpGamePollTimer = null; return; }
+    try {
+      const fresh = await apiGetState();
+      setState(fresh);
+    } catch (e) { /* silent */ }
+  }, 1200);
+}
+
+function stopMpGamePolling() {
+  if (mpGamePollTimer) { clearInterval(mpGamePollTimer); mpGamePollTimer = null; }
 }
 
 function renderLobby() {
@@ -419,7 +486,7 @@ function updateTimerLabel(secs) {
 async function advanceTrick() {
   cancelAutoAdvance();
   try {
-    const s = await api(`/api/next_trick/${gameId}`);
+    const s = await apiNextTrick();
     setState(s);
   } catch (e) { alert(e.message); }
 }
@@ -446,10 +513,15 @@ function render() {
   // Render from the client-side displayTrick, not the raw server state,
   // so AI plays appear one-by-one with a 0.25s delay.
   displayTrick.forEach(([pid, card]) => { trickBySeat[pid] = card; });
-  const seatClass = { 0: "seat-you", 1: "seat-west", 2: "seat-partner", 3: "seat-east" };
+  // Position → absolute seat. Position 0 is the viewer, laid out as:
+  // 0 bottom (you), 1 left (west), 2 top (partner), 3 right (east).
+  const seatForPos = (pos) => (viewerSeat() + pos) % 4;
+  const seatClassByPos = ["seat-you", "seat-west", "seat-partner", "seat-east"];
 
-  [2, 1, 3, 0].forEach((pid) => {
-    const node = el("div", `seat ${seatClass[pid]}`);
+  // Draw in a natural order: partner (top), west (left), east (right), you (bottom).
+  [2, 1, 3, 0].forEach((pos) => {
+    const pid = seatForPos(pos);
+    const node = el("div", `seat ${seatClassByPos[pos]}`);
     if (state.next_to_act === pid) node.classList.add("turn");
     node.appendChild(playerSpan(pid));
     node.lastChild.classList.add("seat-name");
@@ -458,8 +530,6 @@ function render() {
         ? `${state.blinds[pid] ? "blind " : ""}bid ${state.bids[pid]}  ·  tricks ${state.tricks_won[pid]}`
         : state.phase === "bid" ? "…" : "";
     node.appendChild(el("div", "seat-bid", bidStr));
-    // Always render a card slot (fixed size in CSS) so the layout doesn't
-    // reflow when a seat's card appears/disappears.
     const slot = el("div", "card-slot");
     const played = trickBySeat[pid];
     if (played) slot.appendChild(cardArt(played));
@@ -473,7 +543,7 @@ function render() {
   // Phase-specific controls
   if (state.phase === "bid") {
     if (bidChoice === null) renderBlindChoice(screen);
-    else if (state.next_to_act === 0) renderBidControls(screen);
+    else if (state.next_to_act === viewerSeat()) renderBidControls(screen);
   }
   else if (state.phase === "trick_complete" && displayTrick.length === 4)
     renderTrickComplete(screen);
@@ -521,10 +591,7 @@ function renderBidControls(parent) {
   const btn = el("button", "landing-btn", isBlind ? "Bid blind" : "Bid");
   btn.addEventListener("click", async () => {
     try {
-      const s = await api(`/api/bid/${gameId}`, {
-        bid: parseInt(input.value, 10),
-        blind: isBlind,
-      });
+      const s = await apiBid(parseInt(input.value, 10), isBlind);
       setState(s);
     } catch (e) { alert(e.message); }
   });
@@ -552,7 +619,7 @@ function renderTrickComplete(parent) {
     line.className = "prompt";
     line.appendChild(playerSpan(winner));
     line.appendChild(document.createTextNode(
-      winner === 0 ? " win the trick" : " wins the trick"
+      winner === viewerSeat() ? " win the trick" : " wins the trick"
     ));
     box.appendChild(line);
   }
@@ -579,7 +646,7 @@ function renderHandEnd(parent) {
   const label = state.game_over_pending ? "View results" : "Next hand";
   const btn = el("button", "landing-btn", label);
   btn.addEventListener("click", async () => {
-    const s = await api(`/api/next_hand/${gameId}`);
+    const s = await apiNextHand();
     setState(s);
   });
   box.appendChild(btn);
@@ -655,7 +722,7 @@ function renderHand(parent) {
     return;
   }
   const legal = new Set(state.your_legal || []);
-  const isPlay = state.phase === "play" && state.next_to_act === 0;
+  const isPlay = state.phase === "play" && state.next_to_act === viewerSeat();
   const row = el("div", "hand-cards");
   state.your_hand.forEach((c) => {
     const playable = isPlay && legal.has(c);
@@ -666,7 +733,7 @@ function renderHand(parent) {
         dim,
         onClick: async () => {
           try {
-            const s = await api(`/api/play/${gameId}`, { card: c });
+            const s = await apiPlay(c);
             setState(s);
           } catch (e) { alert(e.message); }
         },
@@ -735,7 +802,7 @@ function renderLog(parent) {
       line.textContent = "  → ";
       line.appendChild(playerSpan(e.winner));
       line.appendChild(document.createTextNode(
-        e.winner === 0 ? " win the trick" : " wins the trick"
+        e.winner === viewerSeat() ? " win the trick" : " wins the trick"
       ));
     } else if (e.kind === "hand_end") {
       line.textContent = `Hand scored: ${e.team_delta[0]} / ${e.team_delta[1]}`;

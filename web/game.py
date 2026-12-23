@@ -66,23 +66,34 @@ class WebGame:
     """One Spades game, driven step-by-step from the server."""
 
     def __init__(self, difficulty: str = "hard", partner_style: str = "match",
-                 seed: Optional[int] = None):
+                 seed: Optional[int] = None,
+                 human_seats: Optional[set[int]] = None):
+        """human_seats: which seats are driven by a human client; the rest
+        are driven by AI. Default {0} keeps single-player behavior."""
         self.game_id = uuid.uuid4().hex[:12]
         self.rules = dict(DEFAULT_SETTINGS["rules"])
         self.difficulty = difficulty
         self.partner_style = partner_style
+        self.human_seats: set[int] = set(human_seats) if human_seats is not None else {0}
         if seed is not None:
             random.seed(seed)
         self.strategies_map: dict[int, Strategy] = build_seat_strategies(
             difficulty, partner_style
         )
-        self.seat_strategies: list[Optional[Strategy]] = [
-            None,  # seat 0 = human
-            self.strategies_map[1],
-            self.strategies_map[2],
-            self.strategies_map[3],
+        # Human seats get no strategy; AI seats take the slot-appropriate one.
+        self.seat_strategies: list[Optional[Strategy]] = []
+        for seat in range(4):
+            if seat in self.human_seats:
+                self.seat_strategies.append(None)
+            else:
+                # Seat 2 is the human-perspective partner slot; other seats
+                # are opponents. build_seat_strategies already provides the
+                # right strategy per slot.
+                self.seat_strategies.append(self.strategies_map.get(seat))
+        seat_names = [
+            "You" if self.seat_strategies[i] is None else self.seat_strategies[i].name
+            for i in range(4)
         ]
-        seat_names = ["You"] + [self.seat_strategies[i].name for i in (1, 2, 3)]
         for s in self.seat_strategies[1:]:
             if s and s.on_game_start is not None:
                 s.on_game_start(seat_names)
@@ -120,31 +131,36 @@ class WebGame:
 
     # ---------- Public API ----------
 
-    def apply_bid(self, bid: int, blind: bool) -> None:
+    def apply_bid(self, seat: int, bid: int, blind: bool) -> None:
         if self.phase != "bid":
             raise ValueError(f"not in bid phase (phase={self.phase})")
-        if self.next_to_act != 0:
+        if seat not in self.human_seats:
+            raise ValueError("seat is not controlled by a human")
+        if self.next_to_act != seat:
             raise ValueError("not your turn to bid")
-        self._record_bid(0, bid, blind)
+        self._record_bid(seat, bid, blind)
         self.bid_idx += 1
         self._advance()
 
-    def apply_play(self, card_str: str) -> None:
+    def apply_play(self, seat: int, card_str: str) -> None:
         if self.phase != "play":
             raise ValueError(f"not in play phase (phase={self.phase})")
-        if self.next_to_act != 0:
+        if seat not in self.human_seats:
+            raise ValueError("seat is not controlled by a human")
+        if self.next_to_act != seat:
             raise ValueError("not your turn to play")
         card = str_to_card(card_str)
-        legal = legal_cards(self.hands[0], self.lead_suit, self.spades_broken)
+        legal = legal_cards(self.hands[seat], self.lead_suit, self.spades_broken)
         if card not in legal:
             raise ValueError(f"illegal card: {card_str}")
-        self._play_card(0, card)
+        self._play_card(seat, card)
         self._advance()
 
     def next_trick(self) -> None:
-        """Finalize the just-completed trick and advance into the next."""
+        """Finalize the just-completed trick. Any human may trigger; the
+        call is idempotent so multiple clients can advance safely."""
         if self.phase != "trick_complete":
-            raise ValueError(f"not at trick_complete (phase={self.phase})")
+            return
         self._finish_trick()
         if self.trick_idx >= 13:
             self._finish_hand()
@@ -153,8 +169,9 @@ class WebGame:
         self._advance()
 
     def next_hand(self) -> None:
+        """Advance to the next hand (or game_end). Idempotent."""
         if self.phase != "hand_end":
-            raise ValueError(f"not at hand_end (phase={self.phase})")
+            return
         target = self.rules["target_score"]
         if max(self.team_scores) >= target and self.team_scores[0] != self.team_scores[1]:
             self.phase = "game_end"
@@ -163,21 +180,26 @@ class WebGame:
         self._new_hand()
         self._advance()
 
-    def to_dict(self) -> dict:
+    def to_dict(self, seat: int = 0, player_names: Optional[list[str]] = None) -> dict:
+        """Return a view of the game state from `seat`'s perspective.
+        Only that seat's cards are included; every other hand stays hidden."""
+        names = player_names if player_names is not None else PLAYER_NAMES
         return {
             "game_id": self.game_id,
             "phase": self.phase,
             "team_scores": self.team_scores,
             "team_bags": self.team_bags,
             "dealer": self.dealer,
-            "player_names": PLAYER_NAMES,
+            "player_names": names,
+            "your_seat": seat,
+            "human_seats": sorted(self.human_seats),
             "difficulty": self.difficulty,
             "partner_style": self.partner_style,
-            "your_hand": [card_to_str(c) for c in self.hands[0]],
+            "your_hand": [card_to_str(c) for c in self.hands[seat]],
             "your_legal": [
                 card_to_str(c)
-                for c in legal_cards(self.hands[0], self.lead_suit, self.spades_broken)
-            ] if self.phase == "play" and self.next_to_act == 0 else [],
+                for c in legal_cards(self.hands[seat], self.lead_suit, self.spades_broken)
+            ] if self.phase == "play" and self.next_to_act == seat else [],
             "bids": self.bids,
             "blinds": self.blinds,
             "has_bid": sorted(self.has_bid),
@@ -289,8 +311,8 @@ class WebGame:
                     self.next_to_act = self.leader
                     continue
                 pid = self.bid_order[self.bid_idx]
-                if pid == 0:
-                    self.next_to_act = 0
+                if pid in self.human_seats:
+                    self.next_to_act = pid
                     return
                 self._ai_bid(pid)
                 self.bid_idx += 1
@@ -313,8 +335,8 @@ class WebGame:
                     self.next_to_act = None
                     return
                 pid = (self.leader + len(self.trick)) % 4
-                if pid == 0:
-                    self.next_to_act = 0
+                if pid in self.human_seats:
+                    self.next_to_act = pid
                     return
                 self._ai_play(pid)
                 continue

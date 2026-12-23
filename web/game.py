@@ -92,7 +92,8 @@ class WebGame:
         self.dealer = random.randint(0, 3)
         self.phase = "deal"
         self.hands_played = 0
-        self.human_hands: list[dict] = []
+        # Per-player per-hand records: [seat0, seat1, seat2, seat3].
+        self.player_hands: list[list[dict]] = [[], [], [], []]
         self.rounds: list[dict] = []   # per-hand summary for the UI round log
 
         # Per-hand state (reset by _new_hand)
@@ -193,6 +194,7 @@ class WebGame:
             "hands_played": self.hands_played,
             "rounds": self.rounds,
             "human_stats": self._human_stats(),
+            "game_stats": self._all_player_stats(),
             "game_over_pending": (
                 self.phase == "hand_end"
                 and max(self.team_scores) >= self.rules["target_score"]
@@ -207,16 +209,17 @@ class WebGame:
 
     # ---------- Internals ----------
 
-    def _human_stats(self) -> dict:
-        n = len(self.human_hands)
+    @staticmethod
+    def _stats_for(records: list[dict]) -> dict:
+        n = len(records)
         if n == 0:
             return {"hands": 0}
-        over = sum(1 for h in self.human_hands if h["bid"] > 0 and h["tricks"] > h["bid"])
-        under = sum(1 for h in self.human_hands if h["bid"] > 0 and h["tricks"] < h["bid"])
-        exact = sum(1 for h in self.human_hands if h["bid"] > 0 and h["tricks"] == h["bid"])
-        nil_bids = [h for h in self.human_hands if h["bid"] == 0]
+        over = sum(1 for h in records if h["bid"] > 0 and h["tricks"] > h["bid"])
+        under = sum(1 for h in records if h["bid"] > 0 and h["tricks"] < h["bid"])
+        exact = sum(1 for h in records if h["bid"] > 0 and h["tricks"] == h["bid"])
+        nil_bids = [h for h in records if h["bid"] == 0]
         nil_made = sum(1 for h in nil_bids if h["tricks"] == 0)
-        blind_bids = [h for h in self.human_hands if h["blind"]]
+        blind_bids = [h for h in records if h["blind"]]
         blind_made = sum(1 for h in blind_bids if (
             h["tricks"] == 0 if h["bid"] == 0 else h["team_made"]
         ))
@@ -224,11 +227,13 @@ class WebGame:
         def pct(num: int, denom: int) -> Optional[float]:
             return round(100 * num / denom, 1) if denom else None
 
-        avg_bid = round(sum(h["bid"] for h in self.human_hands) / n, 2)
+        avg_bid = round(sum(h["bid"] for h in records) / n, 2)
+        avg_bags = round(sum(h.get("team_bags_earned", 0) for h in records) / n, 2)
 
         return {
             "hands": n,
             "avg_bid": avg_bid,
+            "avg_bags": avg_bags,
             "bid_over_pct": pct(over, n),
             "bid_under_pct": pct(under, n),
             "bid_exact_pct": pct(exact, n),
@@ -239,6 +244,16 @@ class WebGame:
             "blind_rate_pct": pct(len(blind_bids), n),
             "blind_success_pct": pct(blind_made, len(blind_bids)),
         }
+
+    def _human_stats(self) -> dict:
+        return self._stats_for(self.player_hands[0])
+
+    def _all_player_stats(self) -> dict:
+        # Aggregate across every seat (you + partner + both opponents).
+        combined: list[dict] = []
+        for lst in self.player_hands:
+            combined.extend(lst)
+        return self._stats_for(combined)
 
     def _new_hand(self) -> None:
         deck = new_deck()
@@ -392,15 +407,28 @@ class WebGame:
         self.team_bags[0] = new_bags[0]
         self.team_bags[1] = new_bags[1]
         self.hands_played += 1
-        # Per-hand record for the human, used by the end-of-game stats screen.
-        team0_contract = self.bids[0] + self.bids[2]
-        team0_tricks = self.tricks_won[0] + self.tricks_won[2]
-        self.human_hands.append({
-            "bid": self.bids[0],
-            "tricks": self.tricks_won[0],
-            "blind": self.blinds[0],
-            "team_made": team0_tricks >= team0_contract,
-        })
+        # Record each player's hand for the end-of-game stats screen.
+        team_contract = [
+            self.bids[0] + self.bids[2],
+            self.bids[1] + self.bids[3],
+        ]
+        team_tricks = [
+            self.tricks_won[0] + self.tricks_won[2],
+            self.tricks_won[1] + self.tricks_won[3],
+        ]
+        team_bags_earned = [
+            max(0, team_tricks[0] - team_contract[0]),
+            max(0, team_tricks[1] - team_contract[1]),
+        ]
+        for seat in range(4):
+            team = seat % 2
+            self.player_hands[seat].append({
+                "bid": self.bids[seat],
+                "tricks": self.tricks_won[seat],
+                "blind": self.blinds[seat],
+                "team_made": team_tricks[team] >= team_contract[team],
+                "team_bags_earned": team_bags_earned[team],
+            })
         self.rounds.append({
             "hand": self.hands_played,
             "team_delta": list(delta),

@@ -420,11 +420,13 @@ body { background: #000; }
 /* End-of-game stats panel */
 .stats-panel { min-width: min(480px, 90vw); }
 .stats-title {
+  font-family: "SF Mono", "Menlo", "Monaco", "Consolas", "Courier New", monospace;
   font-size: 1.4rem;
   font-weight: 700;
   letter-spacing: 0.08em;
-  color: #ffffff;
 }
+.stats-title.won  { color: #5fff5f; }   /* bright green */
+.stats-title.lost { color: #ff6b6b; }   /* bright red */
 .stats-two-col {
   display: grid;
   grid-template-columns: 1fr auto auto;
@@ -433,18 +435,19 @@ body { background: #000; }
   width: 100%;
   margin-top: 8px;
   font-size: 0.85rem;
+  font-family: "SF Mono", "Menlo", "Monaco", "Consolas", "Courier New", monospace;
 }
 .stats-col-head {
   font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  font-size: 0.7rem;
+  letter-spacing: 0.02em;
+  text-transform: none;
+  font-size: 0.78rem;
   text-align: right;
-  opacity: 0.9;
+  opacity: 1;
   border-bottom: 1px solid rgba(255, 255, 255, 0.25);
   padding-bottom: 4px;
 }
-.stats-label { color: #ffffff; opacity: 0.85; text-align: left; }
+.stats-label { color: #ffffff; opacity: 0.85; text-align: left; letter-spacing: 0.02em; }
 .stats-val   { font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; }
 .stats-val:not(.p-you) { color: #ffffff; }
 

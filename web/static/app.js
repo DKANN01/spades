@@ -656,7 +656,8 @@ function renderHandEnd(parent) {
 function renderGameEnd(parent) {
   const won = state.winner_team === 0;
   const box = el("div", "phase-panel stats-panel");
-  const title = el("div", "stats-title", won ? "You won!" : "Opponents won.");
+  const title = el("div", "stats-title " + (won ? "won" : "lost"),
+    won ? "You won!" : "Opponents won.");
   box.appendChild(title);
   box.appendChild(el("div", "prompt",
     `Final: ${state.team_scores[0]} – ${state.team_scores[1]}`));
@@ -667,22 +668,22 @@ function renderGameEnd(parent) {
   const num = (v) => (v === undefined || v === null) ? "—" : String(v);
 
   const metrics = [
-    ["Hands played", (s) => num(s.hands)],
-    ["Average bid", (s) => num(s.avg_bid)],
-    ["Bags per hand", (s) => num(s.avg_bags)],
-    ["Over-bid", (s) => fmt(s.bid_over_pct)],
-    ["Under-bid", (s) => fmt(s.bid_under_pct)],
-    ["Exact bid", (s) => fmt(s.bid_exact_pct)],
-    ["Nil bid rate", (s) => fmt(s.nil_rate_pct)],
-    ["Nil success", (s) => fmt(s.nil_success_pct)],
-    ["Blind bid rate", (s) => fmt(s.blind_rate_pct)],
-    ["Blind success", (s) => fmt(s.blind_success_pct)],
+    ["Hands_Played",    (s) => num(s.hands)],
+    ["Average_Bid",     (s) => num(s.avg_bid)],
+    ["Bags_Per_Hand",   (s) => num(s.avg_bags)],
+    ["Over_Bid",        (s) => fmt(s.bid_over_pct)],
+    ["Under_Bid",       (s) => fmt(s.bid_under_pct)],
+    ["Exact_Bid",       (s) => fmt(s.bid_exact_pct)],
+    ["Nil_Bid_Rate",    (s) => fmt(s.nil_rate_pct)],
+    ["Nil_Success",     (s) => fmt(s.nil_success_pct)],
+    ["Blind_Bid_Rate",  (s) => fmt(s.blind_rate_pct)],
+    ["Blind_Success",   (s) => fmt(s.blind_success_pct)],
   ];
 
   const grid = el("div", "stats-two-col");
   grid.appendChild(el("div", "stats-col-head", ""));
-  grid.appendChild(el("div", "stats-col-head p-you", "Your stats"));
-  grid.appendChild(el("div", "stats-col-head", "Game stats"));
+  grid.appendChild(el("div", "stats-col-head p-you", "Your_Stats"));
+  grid.appendChild(el("div", "stats-col-head", "Game_Stats"));
   metrics.forEach(([label, pick]) => {
     grid.appendChild(el("div", "stats-label", label));
     grid.appendChild(el("div", "stats-val p-you", pick(you)));

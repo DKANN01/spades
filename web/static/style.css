@@ -107,6 +107,8 @@
   display: block;
   user-select: none;
   -webkit-user-drag: none;
+  opacity: 0;
+  animation: logoFadeIn 900ms ease-out 200ms forwards;
 }
 
 .setup-form {
@@ -114,6 +116,20 @@
   flex-direction: column;
   gap: 18px;
   width: min(90vw, 340px);
+  opacity: 0;
+  animation: buttonsFadeIn 700ms ease-out 1100ms forwards;
+}
+
+.home-link {
+  opacity: 0;
+  animation: buttonsFadeIn 500ms ease-out 400ms forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .setup-title, .setup-form, .home-link {
+    animation-duration: 1ms !important;
+    animation-delay: 0ms !important;
+  }
 }
 
 .setup-row {

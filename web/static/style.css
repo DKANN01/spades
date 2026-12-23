@@ -186,6 +186,10 @@
   width: 140px;
   text-align: left;
 }
+.setup-input::placeholder {
+  color: #ffffff;
+  opacity: 1;    /* full-opacity white instead of the UA default grey */
+}
 .setup-input:focus { outline: none; }
 .code-input {
   text-align: center;

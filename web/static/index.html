@@ -126,18 +126,89 @@
     </div>
   </template>
 
-  <!-- ============== MULTIPLAYER PLACEHOLDER ============== -->
+  <!-- ============== MULTIPLAYER: CREATE / JOIN ============== -->
   <template id="tpl-multi">
     <section class="min-h-screen bg-black">
       <button class="home-link" data-home="1" aria-label="Back to home">
         <img src="/static/spades-text.jpeg" alt="SPADES" />
       </button>
       <div class="setup-wrap">
-        <h2 class="mono-text text-2xl">MULTIPLAYER</h2>
-        <p class="mono-text text-sm opacity-70 max-w-sm text-center mt-4">
-          Shareable-link rooms are coming in the next build. For now, play single-player vs AI.
-        </p>
-        <button id="back-btn" class="landing-btn mt-6">Back</button>
+        <h2 class="multi-title">MULTIPLAYER</h2>
+        <div class="setup-form">
+          <label class="setup-row">
+            <span>Name</span>
+            <input id="mp-name" type="text" maxlength="20" placeholder="You"
+                   class="setup-input" />
+          </label>
+
+          <div class="multi-mode-tabs">
+            <button class="landing-btn" id="mp-tab-create" data-mode="create">Create room</button>
+            <button class="landing-btn" id="mp-tab-join" data-mode="join">Join room</button>
+          </div>
+
+          <div id="mp-create-form" class="multi-sub hidden">
+            <label class="setup-row">
+              <span>Difficulty</span>
+              <select id="mp-difficulty">
+                <option value="easy">Easy</option>
+                <option value="medium">Medium</option>
+                <option value="hard" selected>Hard</option>
+                <option value="expert">Expert</option>
+              </select>
+            </label>
+            <label class="setup-row">
+              <span>Partner</span>
+              <select id="mp-partner">
+                <option value="aggressive">Aggressive</option>
+                <option value="moderate" selected>Moderate</option>
+                <option value="conservative">Conservative</option>
+              </select>
+            </label>
+            <div class="setup-buttons">
+              <button id="mp-create-btn" class="landing-btn">Create</button>
+            </div>
+          </div>
+
+          <div id="mp-join-form" class="multi-sub hidden">
+            <label class="setup-row">
+              <span>Room code</span>
+              <input id="mp-code" type="text" maxlength="4" placeholder="XXXX"
+                     class="setup-input code-input" />
+            </label>
+            <div class="setup-buttons">
+              <button id="mp-join-btn" class="landing-btn">Join</button>
+            </div>
+          </div>
+
+          <div class="setup-buttons" style="margin-top:8px;">
+            <button id="back-btn" class="landing-btn">Back</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </template>
+
+  <!-- ============== MULTIPLAYER: LOBBY ============== -->
+  <template id="tpl-lobby">
+    <section class="min-h-screen bg-black">
+      <button class="home-link" data-home="1" aria-label="Back to home">
+        <img src="/static/spades-text.jpeg" alt="SPADES" />
+      </button>
+      <div class="setup-wrap">
+        <div class="lobby-code-wrap">
+          <div class="lobby-label">Room code</div>
+          <div class="lobby-code" id="lobby-code">XXXX</div>
+          <button id="lobby-copy" class="landing-btn" style="padding:4px 10px;font-size:0.72rem;">Copy link</button>
+        </div>
+
+        <div class="lobby-seats" id="lobby-seats"></div>
+
+        <div class="lobby-info" id="lobby-info"></div>
+
+        <div class="setup-buttons">
+          <button id="lobby-leave" class="landing-btn">Leave</button>
+          <button id="lobby-start" class="landing-btn hidden">Start game</button>
+        </div>
       </div>
     </section>
   </template>

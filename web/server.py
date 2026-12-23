@@ -16,6 +16,7 @@ from pydantic import BaseModel
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from web.game import WebGame
+from web import room as rooms
 
 
 app = FastAPI(title="Spades")
@@ -38,6 +39,21 @@ class BidReq(BaseModel):
 
 class PlayReq(BaseModel):
     card: str
+
+
+class CreateRoomReq(BaseModel):
+    name: str
+    difficulty: str = "hard"
+    partner_style: str = "moderate"
+
+
+class JoinRoomReq(BaseModel):
+    name: str
+
+
+class StartRoomReq(BaseModel):
+    seat: int
+    token: str
 
 
 def _get(game_id: str) -> WebGame:
@@ -97,6 +113,67 @@ def next_hand(game_id: str) -> dict:
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     return g.to_dict()
+
+
+# ---------- Multiplayer rooms ----------
+
+def _strip_name(raw: str) -> str:
+    name = (raw or "").strip()[:20]
+    if not name:
+        raise HTTPException(status_code=400, detail="name required")
+    return name
+
+
+@app.post("/api/room/create")
+def room_create(req: CreateRoomReq) -> dict:
+    name = _strip_name(req.name)
+    try:
+        room, token = rooms.create_room(req.difficulty, req.partner_style, name)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    view = room.public_view()
+    view["you"] = {"seat": 0, "token": token}
+    return view
+
+
+@app.post("/api/room/{code}/join")
+def room_join(code: str, req: JoinRoomReq) -> dict:
+    name = _strip_name(req.name)
+    try:
+        room, seat, token = rooms.join_room(code, name)
+    except ValueError as e:
+        raise HTTPException(status_code=404 if "not found" in str(e) else 400, detail=str(e))
+    view = room.public_view()
+    view["you"] = {"seat": seat, "token": token}
+    return view
+
+
+@app.get("/api/room/{code}")
+def room_state(code: str) -> dict:
+    try:
+        r = rooms.get_room(code)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    return r.public_view()
+
+
+@app.post("/api/room/{code}/start")
+def room_start(code: str, req: StartRoomReq) -> dict:
+    try:
+        room = rooms.verify_seat(code, req.seat, req.token)
+    except ValueError as e:
+        raise HTTPException(status_code=403, detail=str(e))
+    if req.seat != room.host_seat:
+        raise HTTPException(status_code=403, detail="only the host can start")
+    if room.game_id is not None:
+        raise HTTPException(status_code=400, detail="game already started")
+    # Empty seats become AIs. The WebGame itself doesn't know which seats
+    # are human vs AI — that's enforced at the request layer.
+    g = WebGame(difficulty=room.difficulty, partner_style=room.partner_style)
+    GAMES[g.game_id] = g
+    room.game_id = g.game_id
+    room.touch()
+    return room.public_view()
 
 
 @app.get("/")

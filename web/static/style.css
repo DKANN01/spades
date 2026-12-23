@@ -166,6 +166,113 @@
   margin-top: 8px;
 }
 
+/* ====================== Multiplayer: Create/Join ====================== */
+.multi-title {
+  font-family: "SF Mono", "Menlo", "Monaco", "Consolas", "Courier New", monospace;
+  letter-spacing: 0.25em;
+  font-size: 1.4rem;
+  color: #ffffff;
+  margin: 0;
+  opacity: 0;
+  animation: logoFadeIn 900ms ease-out 200ms forwards;
+}
+.setup-input {
+  background: #000000;
+  color: #ffffff;
+  border: 2px solid #ffffff;
+  padding: 6px 10px;
+  font-family: "SF Mono", "Menlo", "Monaco", "Consolas", "Courier New", monospace;
+  font-size: 0.85rem;
+  width: 140px;
+  text-align: left;
+}
+.setup-input:focus { outline: none; }
+.code-input {
+  text-align: center;
+  letter-spacing: 0.25em;
+  text-transform: uppercase;
+  font-weight: 700;
+}
+.multi-mode-tabs {
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+}
+.multi-mode-tabs .landing-btn[data-active="true"] {
+  background: #ffffff;
+  color: #000000;
+}
+.multi-sub {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.hidden { display: none; }
+
+/* ====================== Lobby ====================== */
+.lobby-code-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  font-family: "SF Mono", "Menlo", "Monaco", "Consolas", "Courier New", monospace;
+}
+.lobby-label {
+  font-size: 0.72rem;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  opacity: 0.75;
+}
+.lobby-code {
+  font-size: 3rem;
+  letter-spacing: 0.35em;
+  padding: 10px 24px 10px 32px;
+  border: 2px solid #ffffff;
+  color: #ffffff;
+  font-weight: 700;
+}
+.lobby-seats {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 12px 20px;
+  width: min(90vw, 440px);
+  font-family: "SF Mono", "Menlo", "Monaco", "Consolas", "Courier New", monospace;
+}
+.lobby-seat {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 14px;
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  color: #ffffff;
+}
+.lobby-seat.filled { border-color: #ffffff; }
+.lobby-seat.you    { border-color: #5fffff; }
+.lobby-seat .seat-slot {
+  font-size: 0.68rem;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+  opacity: 0.7;
+}
+.lobby-seat .seat-player {
+  font-weight: 700;
+  font-size: 0.9rem;
+}
+.lobby-seat.empty .seat-player { opacity: 0.4; font-weight: 400; }
+.lobby-seat .host-badge {
+  font-size: 0.6rem;
+  letter-spacing: 0.1em;
+  color: #ffff5f;
+  margin-left: 6px;
+}
+.lobby-info {
+  font-family: "SF Mono", "Menlo", "Monaco", "Consolas", "Courier New", monospace;
+  font-size: 0.78rem;
+  color: #ffffff;
+  opacity: 0.7;
+  text-align: center;
+}
+
 /* ====================== In-game (terminal style) ====================== */
 body { background: #000; }
 

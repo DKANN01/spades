@@ -148,7 +148,7 @@ function renderLanding() {
     btn.addEventListener("click", () => {
       const mode = btn.getAttribute("data-mode");
       if (mode === "single") renderSetup();
-      else renderMultiPlaceholder();
+      else renderMulti();
     });
   });
 }
@@ -164,6 +164,178 @@ function renderSetup() {
   if (rulesBtn) rulesBtn.addEventListener("click", showRulesModal);
   app.querySelectorAll("[data-home]").forEach((el) =>
     el.addEventListener("click", renderLanding)
+  );
+}
+
+// --- Multiplayer state (held on the client) ---
+let mpRoom = null;        // last fetched public_view
+let mpToken = null;       // our seat token
+let mpSeat = null;        // our seat index
+let mpPollTimer = null;
+
+function stopMpPolling() {
+  if (mpPollTimer) { clearInterval(mpPollTimer); mpPollTimer = null; }
+}
+
+function leaveLobby() {
+  stopMpPolling();
+  mpRoom = null; mpToken = null; mpSeat = null;
+  renderLanding();
+}
+
+function renderMulti({ prefillCode } = {}) {
+  showHeader(false);
+  stopMpPolling();
+  const tpl = document.getElementById("tpl-multi");
+  app.innerHTML = "";
+  app.appendChild(tpl.content.cloneNode(true));
+
+  const nameInput = document.getElementById("mp-name");
+  nameInput.value = localStorage.getItem("spades.name") || "";
+
+  const createTab = document.getElementById("mp-tab-create");
+  const joinTab = document.getElementById("mp-tab-join");
+  const createForm = document.getElementById("mp-create-form");
+  const joinForm = document.getElementById("mp-join-form");
+
+  const setMode = (mode) => {
+    createTab.dataset.active = String(mode === "create");
+    joinTab.dataset.active = String(mode === "join");
+    createForm.classList.toggle("hidden", mode !== "create");
+    joinForm.classList.toggle("hidden", mode !== "join");
+  };
+  createTab.addEventListener("click", () => setMode("create"));
+  joinTab.addEventListener("click", () => setMode("join"));
+  // If arriving from a shared ?room= URL, open on Join with the code pre-filled.
+  if (prefillCode) {
+    setMode("join");
+    document.getElementById("mp-code").value = prefillCode.toUpperCase();
+  } else {
+    setMode("create");
+  }
+
+  document.getElementById("mp-create-btn").addEventListener("click", async () => {
+    const name = nameInput.value.trim();
+    if (!name) { alert("Enter a name"); return; }
+    localStorage.setItem("spades.name", name);
+    const body = {
+      name,
+      difficulty: document.getElementById("mp-difficulty").value,
+      partner_style: document.getElementById("mp-partner").value,
+    };
+    try {
+      const r = await api("/api/room/create", body);
+      enterLobby(r);
+    } catch (e) { alert(e.message); }
+  });
+
+  document.getElementById("mp-join-btn").addEventListener("click", async () => {
+    const name = nameInput.value.trim();
+    const code = document.getElementById("mp-code").value.trim().toUpperCase();
+    if (!name) { alert("Enter a name"); return; }
+    if (code.length !== 4) { alert("Room code is 4 letters/numbers"); return; }
+    localStorage.setItem("spades.name", name);
+    try {
+      const r = await api(`/api/room/${code}/join`, { name });
+      enterLobby(r);
+    } catch (e) { alert(e.message); }
+  });
+
+  document.getElementById("back-btn").addEventListener("click", renderLanding);
+  app.querySelectorAll("[data-home]").forEach((el) =>
+    el.addEventListener("click", renderLanding)
+  );
+}
+
+function enterLobby(roomView) {
+  mpRoom = roomView;
+  mpToken = roomView.you.token;
+  mpSeat = roomView.you.seat;
+  renderLobby();
+  // Poll for other players joining / host starting.
+  mpPollTimer = setInterval(pollRoom, 1200);
+}
+
+async function pollRoom() {
+  if (!mpRoom) return;
+  try {
+    const r = await api(`/api/room/${mpRoom.code}`);
+    mpRoom = { ...r, you: { seat: mpSeat, token: mpToken } };
+    if (mpRoom.started) {
+      stopMpPolling();
+      // Game kick-off handled in a later step; for now just show a
+      // placeholder so we can at least confirm the signal.
+      app.innerHTML = "";
+      const msg = el("div", "mono-text",
+        "Game started — multiplayer play UI coming next step.");
+      msg.style.cssText = "color:#fff;padding:40px;text-align:center;font-family:monospace;";
+      app.appendChild(msg);
+      return;
+    }
+    renderLobby();
+  } catch (e) {
+    // Room may have expired; back out.
+    console.warn("poll failed", e);
+    stopMpPolling();
+  }
+}
+
+function renderLobby() {
+  showHeader(false);
+  const tpl = document.getElementById("tpl-lobby");
+  app.innerHTML = "";
+  app.appendChild(tpl.content.cloneNode(true));
+
+  document.getElementById("lobby-code").textContent = mpRoom.code;
+  document.getElementById("lobby-copy").addEventListener("click", () => {
+    const url = `${location.origin}/?room=${mpRoom.code}`;
+    navigator.clipboard?.writeText(url);
+  });
+
+  const seatsBox = document.getElementById("lobby-seats");
+  const seatNames = ["You", "West (left)", "Partner (across)", "East (right)"];
+  // Re-index relative to this client's seat so "You" is always first.
+  const order = [mpSeat, (mpSeat + 1) % 4, (mpSeat + 2) % 4, (mpSeat + 3) % 4];
+  order.forEach((seatIdx, posIdx) => {
+    const s = mpRoom.seats[seatIdx];
+    const node = document.createElement("div");
+    node.className = "lobby-seat " + (s.filled ? "filled" : "empty")
+      + (seatIdx === mpSeat ? " you" : "");
+    const slot = document.createElement("span");
+    slot.className = "seat-slot";
+    slot.textContent = seatNames[posIdx];
+    const player = document.createElement("span");
+    player.className = "seat-player";
+    player.textContent = s.filled ? s.name : "— empty —";
+    if (mpRoom.host_seat === seatIdx) {
+      const badge = document.createElement("span");
+      badge.className = "host-badge";
+      badge.textContent = "HOST";
+      player.appendChild(badge);
+    }
+    node.appendChild(slot);
+    node.appendChild(player);
+    seatsBox.appendChild(node);
+  });
+
+  const info = document.getElementById("lobby-info");
+  const humans = mpRoom.seats.filter((s) => s.filled).length;
+  info.textContent = `${humans} / 4 seats filled — empty seats will be filled with AI when the host starts.`;
+
+  const startBtn = document.getElementById("lobby-start");
+  if (mpSeat === mpRoom.host_seat) {
+    startBtn.classList.remove("hidden");
+    startBtn.addEventListener("click", async () => {
+      try {
+        const r = await api(`/api/room/${mpRoom.code}/start`,
+          { seat: mpSeat, token: mpToken });
+        mpRoom = { ...r, you: { seat: mpSeat, token: mpToken } };
+      } catch (e) { alert(e.message); }
+    });
+  }
+  document.getElementById("lobby-leave").addEventListener("click", leaveLobby);
+  app.querySelectorAll("[data-home]").forEach((el) =>
+    el.addEventListener("click", leaveLobby)
   );
 }
 
@@ -574,6 +746,14 @@ function renderLog(parent) {
 }
 
 async function init() {
+  // Shared ?room=XXXX link → jump straight into the Join screen.
+  const url = new URL(location.href);
+  const roomParam = url.searchParams.get("room");
+  if (roomParam) {
+    history.replaceState(null, "", url.pathname);  // clean the URL
+    renderMulti({ prefillCode: roomParam });
+    return;
+  }
   if (gameId) {
     try {
       const s = await api(`/api/state/${gameId}`);

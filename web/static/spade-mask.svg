@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 120" preserveAspectRatio="none">
+  <path d="M50 3
+           C 82 38, 98 64, 96 86
+           C 93 103, 74 110, 60 96
+           L 68 115
+           L 32 115
+           L 40 96
+           C 26 110, 7 103, 4 86
+           C 2 64, 18 38, 50 3 Z"
+        fill="white"/>
+</svg>

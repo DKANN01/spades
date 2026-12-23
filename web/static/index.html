@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Spades</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@700;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body class="bg-black text-white min-h-screen antialiased">
+  <header id="game-header" class="hidden px-4 py-3 border-b border-white/15 flex items-center justify-between">
+    <button id="home-btn" class="hover:opacity-70 transition-opacity" aria-label="Back to home">
+      <img src="/static/spades-text.jpeg" alt="SPADES" style="display:block;height:30px;width:auto;" />
+    </button>
+    <div class="flex items-center gap-4">
+      <div id="score" class="mono-text text-sm opacity-90"></div>
+      <button id="quit-btn" class="landing-btn" style="padding:4px 12px; font-size:0.75rem;">
+        Quit
+      </button>
+    </div>
+  </header>
+
+  <main id="app"></main>
+
+  <!-- ============== LANDING ============== -->
+  <template id="tpl-landing">
+    <section class="landing" aria-label="Spades landing">
+      <img class="landing-logo" src="/static/spades-logo.jpeg" alt="SPADES" />
+      <div class="landing-buttons">
+        <button class="landing-btn" data-mode="single">Single Player</button>
+        <button class="landing-btn" data-mode="multi">Multiplayer</button>
+      </div>
+    </section>
+  </template>
+
+  <!-- ============== DIFFICULTY SETUP ============== -->
+  <template id="tpl-setup">
+    <section class="min-h-screen bg-black">
+      <button class="home-link" data-home="1" aria-label="Back to home">
+        <img src="/static/spades-text.jpeg" alt="SPADES" />
+      </button>
+      <div class="setup-wrap">
+        <img class="setup-title" src="/static/new-game.png" alt="NEW GAME" />
+        <div class="setup-form">
+          <label class="setup-row">
+            <span>Difficulty</span>
+            <select id="difficulty">
+              <option value="easy">Easy</option>
+              <option value="medium">Medium</option>
+              <option value="hard" selected>Hard</option>
+              <option value="expert">Expert</option>
+            </select>
+          </label>
+          <label class="setup-row">
+            <span>Partner</span>
+            <select id="partner">
+              <option value="aggressive">Aggressive</option>
+              <option value="moderate" selected>Moderate</option>
+              <option value="conservative">Conservative</option>
+            </select>
+          </label>
+          <div class="setup-buttons">
+            <button id="back-btn" class="landing-btn">Back</button>
+            <button id="start-btn" class="landing-btn">Start</button>
+          </div>
+          <div class="setup-buttons" style="margin-top:8px;">
+            <button id="rules-btn" class="landing-btn">Rules</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </template>
+
+  <!-- ============== RULES MODAL ============== -->
+  <template id="tpl-rules">
+    <div class="rules-overlay">
+      <div class="rules-modal">
+        <div class="rules-header">
+          <div class="rules-title">SPADES &mdash; RULES</div>
+          <button class="rules-close" aria-label="Close">&times;</button>
+        </div>
+        <div class="rules-body">
+          <div class="rules-section">
+            <div class="rules-h">Overview</div>
+            <p>Partnership trick-taking game for 4 players (you + partner across from you, vs. two opponents). First team to <b>500 points</b> wins.</p>
+          </div>
+
+          <div class="rules-section">
+            <div class="rules-h">Deal &amp; Bidding</div>
+            <p>Each hand, all 52 cards are dealt (13 per player). Starting left of the dealer, each player bids how many tricks they will take (0&ndash;13). Your team's contract is the sum of partner bids.</p>
+          </div>
+
+          <div class="rules-section">
+            <div class="rules-h">Playing</div>
+            <p>Lead any non-spade to start (spades can only be led after they've been "broken" by someone trumping). Follow suit if you can; otherwise play anything. Highest card of the led suit wins &mdash; <b>unless a spade is played</b>, in which case the highest spade wins. Winner of a trick leads the next.</p>
+          </div>
+
+          <div class="rules-section">
+            <div class="rules-h">Scoring</div>
+            <ul>
+              <li><b>Make contract:</b> +10 &times; (team bid). E.g. team bid 7, took &ge;7 &rarr; +70.</li>
+              <li><b>Bags:</b> each overtrick is +1 point now, but +1 "bag". Reach 10 bags &rarr; &minus;100 and reset.</li>
+              <li><b>Set (miss contract):</b> &minus;10 &times; (team bid).</li>
+            </ul>
+          </div>
+
+          <div class="rules-section">
+            <div class="rules-h">Nil (bid 0)</div>
+            <p>Promises you will take <b>zero</b> tricks. Succeed: <b>+100</b>. Fail (take any trick): <b>&minus;100</b>. Your partner's contract is scored separately.</p>
+          </div>
+
+          <div class="rules-section">
+            <div class="rules-h">Blind bidding</div>
+            <p>Before seeing your hand, you may bid blind. Blind contracts score <b>double</b> &mdash; &plusmn;20 &times; bid instead of &plusmn;10. Blind nil scores <b>&plusmn;200</b>.</p>
+          </div>
+
+          <div class="rules-section">
+            <div class="rules-h">Winning</div>
+            <p>First team to reach 500 points at the end of a hand wins. If both teams hit 500 the same hand, the higher score wins.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </template>
+
+  <!-- ============== MULTIPLAYER PLACEHOLDER ============== -->
+  <template id="tpl-multi">
+    <section class="min-h-screen bg-black">
+      <button class="home-link" data-home="1" aria-label="Back to home">
+        <img src="/static/spades-text.jpeg" alt="SPADES" />
+      </button>
+      <div class="setup-wrap">
+        <h2 class="mono-text text-2xl">MULTIPLAYER</h2>
+        <p class="mono-text text-sm opacity-70 max-w-sm text-center mt-4">
+          Shareable-link rooms are coming in the next build. For now, play single-player vs AI.
+        </p>
+        <button id="back-btn" class="landing-btn mt-6">Back</button>
+      </div>
+    </section>
+  </template>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

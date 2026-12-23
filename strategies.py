@@ -208,6 +208,8 @@ def resolve_partner(style: str, difficulty: str) -> Strategy:
         return resolve_difficulty(difficulty)
     if style == "aggressive":
         return make_aggressive(aggressiveness=1.0, name="partner[aggressive]")
+    if style == "moderate":
+        return make_aggressive(aggressiveness=0.5, name="partner[moderate]")
     if style == "conservative":
         return make_aggressive(aggressiveness=0.0, name="partner[conservative]")
     if style == "ev":

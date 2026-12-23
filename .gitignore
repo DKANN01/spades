@@ -4,3 +4,7 @@ stats.json
 settings.json
 .DS_Store
 traces/
+.env
+.venv/
+venv/
+*.egg-info/

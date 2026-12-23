@@ -418,7 +418,7 @@ body { background: #000; }
 }
 
 /* End-of-game stats panel */
-.stats-panel { min-width: 480px; }
+.stats-panel { min-width: min(480px, 90vw); }
 .stats-title {
   font-size: 1.4rem;
   font-weight: 700;
@@ -588,4 +588,52 @@ body { background: #000; }
 .r-bag    { text-align: right; opacity: 0.75; font-variant-numeric: tabular-nums; }
 @media (max-width: 900px) {
   .rounds-panel { display: none; }
+}
+
+/* ====================== Mobile tuning ====================== */
+@media (max-width: 720px) {
+  .game-screen { padding: 14px 6px; }
+  /* Tighter three-column layout; the fixed row heights shrink too. */
+  .game-table {
+    grid-template-rows: 140px 140px 140px;
+    gap: 6px 4px;
+    max-width: 100%;
+  }
+  .seat-west  { padding-left: 0; }
+  .seat-east  { padding-right: 0; }
+  .seat { min-width: 90px; padding: 2px 4px; }
+  .card-slot { min-width: 78px; min-height: 80px; }
+  .card-art { font-size: 0.72rem; line-height: 1.02; }
+  .card-art.sm { font-size: 0.62rem; }
+  .seat-name { font-size: 0.78rem; letter-spacing: 0.02em; }
+  .seat-bid  { font-size: 0.6rem; }
+  .game-summary { font-size: 0.68rem; gap: 10px 14px; margin-bottom: 10px; }
+  .hand-wrap { padding: 0 4px; margin-top: 14px; }
+  .hand-cards { gap: 2px; }
+  #score { font-size: 0.68rem !important; }
+  #game-header { padding: 6px 8px !important; }
+  #game-header img { height: 22px !important; }
+  /* Setup / lobby: already use min(90vw, ...), just bump down big numbers. */
+  .lobby-code { font-size: 2rem; letter-spacing: 0.25em; padding: 8px 12px 8px 20px; }
+  .lobby-seats { grid-template-columns: 1fr; }
+  /* Stats panel: single column on narrow screens. */
+  .stats-panel { min-width: 0; width: 100%; }
+  .stats-two-col {
+    grid-template-columns: 1fr auto auto;
+    column-gap: 16px;
+    font-size: 0.78rem;
+  }
+  .stats-title { font-size: 1.1rem; }
+  /* Rules modal: full-height, smaller type. */
+  .rules-modal { max-height: 94vh; }
+  .rules-body  { font-size: 0.78rem; }
+}
+
+@media (max-width: 420px) {
+  .game-table { grid-template-rows: 118px 118px 118px; }
+  .card-slot  { min-width: 66px; min-height: 68px; }
+  .card-art   { font-size: 0.62rem; }
+  .hand-cards pre.card-art { margin: 0; }
+  .seat { min-width: 70px; }
+  .seat-name { font-size: 0.72rem; }
 }

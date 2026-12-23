@@ -360,7 +360,7 @@ function renderLobby() {
   });
 
   const seatsBox = document.getElementById("lobby-seats");
-  const seatNames = ["You", "West_(Left)", "Partner_(Across)", "East_(Right)"];
+  const seatNames = ["You", "West_(Left)", "Partner", "East_(Right)"];
   // Re-index relative to this client's seat so "You" is always first.
   const order = [mpSeat, (mpSeat + 1) % 4, (mpSeat + 2) % 4, (mpSeat + 3) % 4];
   order.forEach((seatIdx, posIdx) => {

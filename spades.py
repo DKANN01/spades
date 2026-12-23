@@ -807,32 +807,40 @@ def score_hand(
     for team in (0, 1):
         members = [i for i in range(4) if TEAM_OF[i] == team]
         p1, p2 = members
-        # Handle nil separately
         contract_bid = 0
         contract_tricks = 0
         delta = 0
         for p in (p1, p2):
             if bids[p] == 0:
+                # Nil: individual contract, unchanged.
                 mult = rules["blind_nil_multiplier"] if blinds[p] else 1
                 if tricks[p] == 0:
                     delta += rules["nil_value"] * mult
                 else:
                     delta -= rules["nil_value"] * mult
+            elif blinds[p]:
+                # Blind (non-nil): scored INDIVIDUALLY at 2x. The blind
+                # bid still contributes to the team contract (and tricks
+                # to the team total) — the bonus/penalty here is on top.
+                if tricks[p] >= bids[p]:
+                    delta += 10 * bids[p] * rules["blind_multiplier"]
+                else:
+                    delta -= 10 * bids[p] * rules["blind_multiplier"]
+                contract_bid += bids[p]
+                contract_tricks += tricks[p]
             else:
                 contract_bid += bids[p]
                 contract_tricks += tricks[p]
-        # Partner's tricks count toward team bags even if other partner nil'd (nil tricks included as bags for the contract partner is simpler: standard rule)
-        # Add nil-ing player's tricks to team bags
+        # Nil-bidder's tricks become bags for the contract team (standard rule).
         extra_from_nil = sum(tricks[p] for p in (p1, p2) if bids[p] == 0)
-        blind_mult = rules["blind_multiplier"] if any(blinds[p] and bids[p] > 0 for p in (p1, p2)) else 1
         if contract_bid > 0:
             if contract_tricks >= contract_bid:
                 overtricks = contract_tricks - contract_bid + extra_from_nil
-                delta += 10 * contract_bid * blind_mult
+                delta += 10 * contract_bid
                 delta += overtricks * rules["bag_value"]
                 new_bags[team] += overtricks
             else:
-                delta -= 10 * contract_bid * blind_mult
+                delta -= 10 * contract_bid
         else:
             new_bags[team] += extra_from_nil
         while new_bags[team] >= rules["bag_penalty_threshold"]:

@@ -220,8 +220,10 @@ class WebGame:
         nil_bids = [h for h in records if h["bid"] == 0]
         nil_made = sum(1 for h in nil_bids if h["tricks"] == 0)
         blind_bids = [h for h in records if h["blind"]]
+        # Blind bids are an individual contract: nil blind = 0 tricks, else
+        # the bidder must personally take at least their blind bid.
         blind_made = sum(1 for h in blind_bids if (
-            h["tricks"] == 0 if h["bid"] == 0 else h["team_made"]
+            h["tricks"] == 0 if h["bid"] == 0 else h["tricks"] >= h["bid"]
         ))
 
         def pct(num: int, denom: int) -> Optional[float]:

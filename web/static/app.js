@@ -360,7 +360,7 @@ function renderLobby() {
   });
 
   const seatsBox = document.getElementById("lobby-seats");
-  const seatNames = ["You", "West (left)", "Partner (across)", "East (right)"];
+  const seatNames = ["You", "West_(Left)", "Partner_(Across)", "East_(Right)"];
   // Re-index relative to this client's seat so "You" is always first.
   const order = [mpSeat, (mpSeat + 1) % 4, (mpSeat + 2) % 4, (mpSeat + 3) % 4];
   order.forEach((seatIdx, posIdx) => {
@@ -387,7 +387,8 @@ function renderLobby() {
 
   const info = document.getElementById("lobby-info");
   const humans = mpRoom.seats.filter((s) => s.filled).length;
-  info.textContent = `${humans} / 4 seats filled — empty seats will be filled with AI when the host starts.`;
+  info.textContent =
+    `${humans}/4 seats filled — empty seats fill with AI at start.`;
 
   const startBtn = document.getElementById("lobby-start");
   if (mpSeat === mpRoom.host_seat) {
